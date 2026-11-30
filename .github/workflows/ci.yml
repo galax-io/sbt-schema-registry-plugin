@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/sbt-setup
       - run: sbt scalafmtCheckAll scalafmtSbtCheck
 
@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The parity gate is self-contained, so its scope decision (does this PR upgrade sbt?) is
       # tested by running the block the workflow marks against fixture build.properties trees.
       - run: scripts/test-sbt-upgrade-parity-scope.sh
@@ -52,7 +52,7 @@ jobs:
         #   sbtSchemaRegistryPlugin     -> Scala 3.8.4   -> sbt 2.x artifact (_sbt2_3)
         project: ['sbtSchemaRegistryPlugin2_12', 'sbtSchemaRegistryPlugin']
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - uses: ./.github/actions/sbt-setup
@@ -65,7 +65,7 @@ jobs:
       - name: Test
         run: sbt coverage "${{ matrix.project }}/test" "${{ matrix.project }}/coverageReport" coverageOff
       - name: Upload coverage reports to Codecov
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           fail_ci_if_error: false
 
@@ -79,7 +79,7 @@ jobs:
         # it2_12 -> sbt 1.x axis; it -> sbt 2.x axis
         project: ['it2_12', 'it']
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - uses: ./.github/actions/sbt-setup
@@ -113,7 +113,7 @@ jobs:
       # explicitly via the env strategy (which needs no ServiceLoader).
       DOCKER_HOST: unix:///var/run/docker.sock
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - uses: ./.github/actions/sbt-setup
