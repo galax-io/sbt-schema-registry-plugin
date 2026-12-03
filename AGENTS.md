@@ -24,6 +24,7 @@ plugin/src/sbt-test/                           # scripted e2e tests (sbt plugin 
 ## Commands
 
 ```bash
+# format  scripts/install-hooks.sh once per clone (brew install lefthook sbt shfmt); the hook runs lefthook.yml, CI checks the same
 # install   sbt +update +Test/compile scalafmtCheckAll scalafmtSbtCheck sbtSchemaRegistryPlugin/mimaReportBinaryIssues sbtSchemaRegistryPlugin2_12/mimaReportBinaryIssues coverage +update coverageOff
 # test      sbt +compile +test
 pre-commit install                                               # install git hook (one-time)
