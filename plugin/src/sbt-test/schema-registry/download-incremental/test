@@ -5,3 +5,9 @@ $ exists src/main/avro/it.e2e.Order-1.avsc
 # Second download — should skip (up to date), file still exists.
 > Compile / schemaRegistryDownload
 $ exists src/main/avro/it.e2e.Order-1.avsc
+
+# The cache tells registries apart by address: the same registry under a slash-terminated address is another key,
+# so its version is downloaded once more and recorded beside the first.
+> set schemaRegistryUrl := RegistryFixture.url + "/"
+> Compile / schemaRegistryDownload
+> checkCacheRegistries

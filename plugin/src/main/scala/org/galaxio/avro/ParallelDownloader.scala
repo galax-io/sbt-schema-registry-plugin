@@ -14,11 +14,22 @@ final class ParallelDownloader private (
 
   def downloadAll(
       subjects: List[RegistrySubject],
-  ): List[(RegistrySubject, Either[DownloadError, Path])] = {
+  ): List[(RegistrySubject, Either[DownloadError, Path])] =
+    traverseWithRetry(subjects)(downloader.schemaSubjectToFile)
+
+  /** Like [[downloadAll]], but keeps what was saved: the registry version and the SHA-256 of the written bytes. */
+  private[avro] def saveAll(
+      subjects: List[RegistrySubject],
+  ): List[(RegistrySubject, Either[DownloadError, SavedSchema])] =
+    traverseWithRetry(subjects)(downloader.saveSchema)
+
+  private def traverseWithRetry[A](
+      subjects: List[RegistrySubject],
+  )(op: RegistrySubject => Either[DownloadError, A]): List[(RegistrySubject, Either[DownloadError, A])] = {
     val total     = subjects.size
     val completed = new AtomicInteger(0)
     BoundedParallel.traverse(subjects, parallelism) { subject =>
-      val result = retryPolicy.execute(downloader.schemaSubjectToFile(subject), subject.name, logger)
+      val result = retryPolicy.execute(op(subject), subject.name, logger)
       val n      = completed.incrementAndGet()
       logProgress(subject.name, n, total, result)
       subject -> result
@@ -29,7 +40,7 @@ final class ParallelDownloader private (
       name: String,
       n: Int,
       total: Int,
-      result: Either[DownloadError, Path],
+      result: Either[DownloadError, _],
   ): Unit =
     result match {
       case Right(_) => logger.info(s"Downloaded $name ($n/$total)")

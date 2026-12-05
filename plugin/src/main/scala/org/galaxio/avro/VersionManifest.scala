@@ -6,6 +6,9 @@ import com.fasterxml.jackson.databind.node.ObjectNode
 import scala.jdk.CollectionConverters._
 import scala.util.Try
 
+/** The `subject → version` manifest of 1.10.4. `schemaRegistryDownload` now works through `CacheManifest` and `CachePlanner`;
+  * this type is kept for compatibility and is not deprecated.
+  */
 final case class VersionManifest(versions: Map[String, Int]) {
 
   def versionOf(subject: String): Option[Int] = versions.get(subject)

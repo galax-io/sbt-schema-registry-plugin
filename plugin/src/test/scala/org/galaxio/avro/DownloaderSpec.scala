@@ -281,4 +281,80 @@ class DownloaderSpec extends AnyFlatSpec with Matchers with MockitoSugar {
     result shouldBe a[Right[_, _]]
     Files.exists(dir.resolve("proto-pinned-2.proto")) shouldBe true
   }
+
+  // --- saveSchema: the file written, the version the registry returned, the hash of the written bytes ---
+
+  private def sha256Of(text: String): String =
+    java.security.MessageDigest
+      .getInstance("SHA-256")
+      .digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8))
+      .map(b => f"${b & 0xff}%02x")
+      .mkString
+
+  "Downloader.saveSchema" should "return the registry version, the written path and the SHA-256 of the body for a pinned subject" in withTempDir {
+    dir =>
+      val client = mock[SchemaRegistryClient]
+      val body   = """{"type":"record","name":"Order","fields":[{"name":"id","type":"string"}]}"""
+      when(client.getByVersion("order-value", 3, false)).thenReturn(schemaEntity("order-value", 3, body))
+
+      val saved = new Downloader(client, dir, testLogger).saveSchema(RegistrySubject("order-value", 3))
+
+      saved.value shouldBe SavedSchema("order-value", 3, dir.resolve("order-value-3.avsc"), sha256Of(body))
+      readFile(dir.resolve("order-value-3.avsc")) shouldBe body
+  }
+
+  it should "report the version the registry returned for a latest subject, not a version asked for earlier" in withTempDir {
+    dir =>
+      val client = mock[SchemaRegistryClient]
+      val body   = """{"type":"string"}"""
+      when(client.getLatestSchemaMetadata("order-value"))
+        .thenReturn(new SchemaMetadata(1, 5, "AVRO", Collections.emptyList(), body))
+
+      val saved = new Downloader(client, dir, testLogger).saveSchema(RegistrySubject.latest("order-value"))
+
+      saved.value.version shouldBe 5
+      saved.value.path shouldBe dir.resolve("order-value-5.avsc")
+      saved.value.sha256 shouldBe sha256Of(body)
+  }
+
+  it should "hash multi-byte bodies by their UTF-8 bytes" in withTempDir { dir =>
+    val client = mock[SchemaRegistryClient]
+    val body   = """{"doc":"заказ — ✓"}"""
+    when(client.getByVersion("order-value", 1, false)).thenReturn(schemaEntity("order-value", 1, body))
+
+    new Downloader(client, dir, testLogger).saveSchema(RegistrySubject("order-value", 1)).value.sha256 shouldBe sha256Of(body)
+  }
+
+  it should "return Left and no SavedSchema when the registry read fails" in withTempDir { dir =>
+    val client = mock[SchemaRegistryClient]
+    when(client.getByVersion("order-value", 3, false)).thenThrow(new IOException("down"))
+
+    new Downloader(client, dir, testLogger).saveSchema(RegistrySubject("order-value", 3)).left.value shouldBe
+      a[DownloadError.SchemaFetchFailed]
+  }
+
+  it should "return Left for an unsupported schema type" in withTempDir { dir =>
+    val client = mock[SchemaRegistryClient]
+    when(client.getByVersion("order-value", 3, false))
+      .thenReturn(new Schema("order-value", 3, 1, "THRIFT", Collections.emptyList(), "x"))
+
+    new Downloader(client, dir, testLogger).saveSchema(RegistrySubject("order-value", 3)).left.value shouldBe
+      a[DownloadError.UnsupportedSchemaType]
+  }
+
+  it should "return Left when a directory sits where the file would be written" in withTempDir { dir =>
+    val client = mock[SchemaRegistryClient]
+    when(client.getByVersion("order-value", 3, false)).thenReturn(schemaEntity("order-value", 3, "{}"))
+    Files.createDirectory(dir.resolve("order-value-3.avsc"))
+
+    new Downloader(client, dir, testLogger).saveSchema(RegistrySubject("order-value", 3)).left.value shouldBe
+      a[DownloadError.WriteError]
+  }
+
+  it should "return Left for a subject name with a path separator" in withTempDir { dir =>
+    val client = mock[SchemaRegistryClient]
+
+    new Downloader(client, dir, testLogger).saveSchema(RegistrySubject("a/b", 1)).left.value shouldBe
+      a[DownloadError.InvalidSubjectName]
+  }
 }
