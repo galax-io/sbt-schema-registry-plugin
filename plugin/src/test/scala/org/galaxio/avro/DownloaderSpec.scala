@@ -149,6 +149,44 @@ class DownloaderSpec extends AnyFlatSpec with Matchers with MockitoSugar {
     config shouldBe empty
   }
 
+  it should "preserve empty BasicAuth password in basic.auth.user.info without mask" in {
+    val config = Downloader.buildConfig(
+      Some(SchemaRegistryAuth.BasicAuth("sr-user", "")),
+      Map.empty,
+    )
+
+    config("basic.auth.credentials.source") shouldBe "USER_INFO"
+    config("basic.auth.user.info") shouldBe "sr-user:"
+    config.values.map(_.toString).foreach(_ should not include "***")
+  }
+
+  it should "preserve whitespace and special characters in BasicAuth password without mask" in {
+    val config = Downloader.buildConfig(
+      Some(SchemaRegistryAuth.BasicAuth("sr-user", "s3cr3t p@ss")),
+      Map.empty,
+    )
+
+    config("basic.auth.credentials.source") shouldBe "USER_INFO"
+    config("basic.auth.user.info") shouldBe "sr-user:s3cr3t p@ss"
+    config.values.map(_.toString).foreach(_ should not include "***")
+  }
+
+  it should "give BasicAuth precedence over conflicting basic.auth properties while preserving unrelated properties" in {
+    val config = Downloader.buildConfig(
+      Some(SchemaRegistryAuth.BasicAuth("sr-user", "s3cr3t p@ss")),
+      Map(
+        "basic.auth.credentials.source"           -> "URL",
+        "basic.auth.user.info"                    -> "stale-user:stale-pass",
+        "schema.registry.ssl.truststore.location" -> "/etc/pki/trust.jks",
+      ),
+    )
+
+    config("basic.auth.credentials.source") shouldBe "USER_INFO"
+    config("basic.auth.user.info") shouldBe "sr-user:s3cr3t p@ss"
+    config("schema.registry.ssl.truststore.location") shouldBe "/etc/pki/trust.jks"
+    config.size shouldBe 3
+  }
+
   "Downloader" should "return Left with InvalidSubjectName for forward slash" in withTempDir { dir =>
     val client     = mock[SchemaRegistryClient]
     val downloader = new Downloader(client, dir, testLogger)
