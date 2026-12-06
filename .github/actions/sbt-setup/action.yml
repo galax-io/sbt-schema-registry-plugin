@@ -5,6 +5,10 @@ inputs:
     description: 'Temurin JDK version'
     required: false
     default: '17'
+  extra-sbt-files:
+    description: 'Optional JSON array string of extra sbt files/globs to include in cache keys'
+    required: false
+    default: ''
 runs:
   using: composite
   steps:
@@ -16,3 +20,6 @@ runs:
       with:
         disk-cache: false # FR-007: never restore the sbt 2 task cache
     - uses: coursier/cache-action@057d08c2f9a2c4e7a4d33df3aae657b7db88b8cc # v8.2.0
+      with:
+        extraFiles: ${{ inputs.extra-sbt-files }}
+        extraSbtFiles: ${{ inputs.extra-sbt-files }}
