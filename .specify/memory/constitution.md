@@ -1,20 +1,18 @@
 <!--
 Sync Impact Report
 ===================
-Version change: 1.0.0 → 1.1.0 (MINOR — materially expanded guidance; no principle removed or redefined)
+Version change: 1.1.0 → 1.2.0 (MINOR — expanded Principle III with non-negotiable TDD workflow rules and added documentation-only comments rule in Principle V)
 Modified principles:
-  - I. Backward Compatibility — added the additive-build-axis invariant (cross-build must not disturb existing artifacts)
-  - V. Format and Verify Before Commit — made fatal-warnings axis-aware (-Xfatal-warnings on 2.12, -Werror on 3) and
-       sanctioned narrowly-scoped -Wconf suppressions for cross-version-unavoidable deprecations
-Modified sections:
-  - Technical Constraints — now dual-axis (Scala 2.12 / sbt 1.x and Scala 3.x / sbt 2.x); records dual published artifacts
-  - Development Workflow — verify commands cross both axes
+  - III. Test-First Development → III. Test-First Development (NON-NEGOTIABLE) — added canonical red-green-refactor, test-task ordering, no-weakening, acceptance-entry-point, refactoring-on-green, and test-strength verification rules
+  - V. Format and Verify Before Commit — added Documentation-only comments rule
+Modified sections: N/A
 Added sections: N/A
 Removed sections: N/A
 Templates requiring updates:
   - .specify/templates/plan-template.md — ✅ compatible (Constitution Check section is generic; no mandatory section change)
   - .specify/templates/spec-template.md — ✅ compatible (requirements/scenarios structure unaffected)
   - .specify/templates/tasks-template.md — ✅ compatible (phase structure still supports test-first + parallel)
+  - .specify/memory/tdd-profile.md — ✅ created with verified sbt/ScalaTest/Testcontainers/scoverage/bash commands
   - AGENTS.md — ✅ already reflects the dual-axis build/test/release flow (updated in feature 009-sbt2-cross-build)
 Follow-up TODOs: none
 -->
@@ -51,13 +49,32 @@ source directories), keeping the shared source tree free of axis branching.
 Rationale: Clear ownership makes the codebase navigable and testable.
 Injected dependencies enable unit testing without real infrastructure.
 
-### III. Test-First Development
+### III. Test-First Development (NON-NEGOTIABLE)
 
-Tests MUST be written before implementation. Unit tests (`sbt test`) run
-without external services. Integration tests (`sbt it/test`) use
-Testcontainers with real Schema Registry + Kafka. Plugin end-to-end tests
-(`sbt scripted`) validate sbt task behavior. NEVER mock Schema Registry
-HTTP where a real integration path exists.
+Every behavior change is driven by a test that failed first.
+
+- A test exists and has been observed failing, for the right reason, before the
+  code that makes it pass. The failure output is recorded in
+  `specs/<feature>/tdd/cycle-log.md`.
+- Test tasks are not optional. `tasks.md` places each behavior's test task before
+  its implementation task, and the implementation task is not started until the
+  test is red.
+- Tests are never weakened, skipped, deleted, or filtered out to reach green. When
+  a test and the code disagree, `spec.md` decides which is wrong.
+- Every acceptance criterion in `spec.md` has at least one acceptance test that
+  exercises the real entry point.
+- Refactoring happens only on a green suite, and never changes a test in the same
+  commit as a behavior change.
+- Test strength is verified, not assumed: mutation testing on the changed files
+  where a mutation tool exists, and a deliberate-mutant spot check where it does
+  not.
+
+Unit tests (`sbt sbtSchemaRegistryPlugin2_12/testOnly` and
+`sbt sbtSchemaRegistryPlugin/testOnly`) run without external services.
+Integration tests (`sbt it/testOnly`, `sbt it2_12/testOnly`) use Testcontainers
+with real Schema Registry + Kafka. Plugin end-to-end tests (`sbt scripted`)
+validate sbt task behavior. NEVER mock Schema Registry HTTP where a real
+integration path exists.
 
 When the project is cross-built, the unit and integration suites MUST pass
 on every supported axis, and the e2e (scripted) suite MUST run on each axis
@@ -95,6 +112,11 @@ for deprecations that have no single source form accepted by all supported
 Scala versions (e.g. `_` type wildcards, `: _*` vararg splices). Each such
 rule MUST be message-scoped (not category- or file-wide) and carry a comment
 explaining why a shared-source fix is impossible.
+
+- **Documentation-only comments:** Code comments MUST be used strictly for
+  documentation (public API docs, docstrings, generated or contract documentation).
+  Comments MUST NEVER be used to explain hacks, workarounds, or unclear code —
+  fix the underlying code or design instead.
 
 Rationale: Consistent formatting eliminates review noise. Fatal warnings
 prevent gradual quality erosion; scoping the unavoidable cross-version
@@ -152,4 +174,4 @@ with a documented rationale.
 
 Runtime development guidance lives in `AGENTS.md` at repository root.
 
-**Version**: 1.1.0 | **Ratified**: 2026-06-14 | **Last Amended**: 2026-06-22
+**Version**: 1.2.0 | **Ratified**: 2026-06-14 | **Last Amended**: 2026-12-06
