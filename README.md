@@ -410,17 +410,20 @@ sbt it/test it2_12/test                     # integration tests — spins up Sch
 sbt sbtSchemaRegistryPlugin2_12/scripted    # plugin e2e tests on sbt 1 (download-success needs Docker)
 ```
 
-`ci.yml` runs formatting, unit tests, integration tests, and scripted tests on every PR and on `main` /
-`release/*`, one job per matrix row rather than `++` legs. MiMa blocks on both axes against 1.9.0, and on a pull
-request that changes `sbt.version` the `sbt-upgrade-parity` gate (this repository's copy of the one in
-gatling-picatinny) checks that `_2.12_1.0` is identical to the base build and that `_sbt2_3` has no MiMa issues.
+`ci.yml` runs formatting (`Check Formatting`), unit tests, integration tests, and scripted tests whenever Scala,
+sbt, or build files change (and always runs the full suite on `release/*` branches/PRs and `workflow_dispatch`;
+non-code changes skip the heavy sbt jobs while keeping `Check Formatting` green). MiMa blocks on both axes against
+1.9.0, and on a pull request that changes `sbt.version` the `sbt-upgrade-parity` gate (this repository's copy of the
+one in gatling-picatinny) checks that `_2.12_1.0` is identical to the base build and that `_sbt2_3` has no MiMa issues.
 Any other pull request skips the gate with a notice.
 
 ### Scripted tests
 
-Scripted tests run on each axis's declared minimum and on the newest release of its sbt line: sbt 1.12.12 and
-1.13.0 for `sbtSchemaRegistryPlugin2_12`, and sbt 2.0.0 and 2.0.9 for `sbtSchemaRegistryPlugin`. Scripted defaults
-to the minimum; pick another version with `scriptedSbt`:
+Scripted tests run all four versions — each axis's declared minimum and newest release (`1.12.12` and `1.13.0` for
+`sbtSchemaRegistryPlugin2_12`; `2.0.0` and `2.0.9` for `sbtSchemaRegistryPlugin`) — on `main`, `release/*` (PRs and
+pushes), `workflow_dispatch`, and PRs touching root `*.sbt`, `project/**`, `plugin/src/main/scala-2.12/**`,
+`plugin/src/main/scala-3/**`, or `plugin/src/sbt-test/**`. Ordinary code PRs run the newest release per axis
+(`1.13.0` and `2.0.9`). Scripted defaults to the minimum locally; pick another version with `scriptedSbt`:
 
 ```bash
 sbt "project sbtSchemaRegistryPlugin" 'set scriptedSbt := "2.0.9"' "scripted schema-registry/<fixture>"
