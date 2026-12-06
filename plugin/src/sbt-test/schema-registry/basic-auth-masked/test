@@ -1,0 +1,5 @@
+> defaultAuth/verifyDefaultAuth
+> prepareShowCheck
+$ exec sh target/show-check/capture-show.sh
+> verifyShowOutput
+> verifyMaskedValue
