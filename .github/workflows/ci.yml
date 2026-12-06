@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   SBT_OPTS: -Dsbt.color=true -Dsbt.log.noformat=false -Dsbt.supershell=false
@@ -21,27 +21,120 @@ env:
   TERM: xterm-256color
 
 jobs:
+  changes:
+    name: Detect Changed Scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      runtime: ${{ steps.filter.outputs.runtime }}
+      workflow_scripts: ${{ steps.filter.outputs.workflow_scripts }}
+      scripted_matrix: ${{ steps.filter.outputs.scripted_matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify changed paths
+        id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF: ${{ github.ref }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          runtime="false"
+          compat_matrix="false"
+          workflow_scripts="false"
+
+          FULL_MATRIX='{"include":[{"project":"sbtSchemaRegistryPlugin2_12","sbt":"1.12.12"},{"project":"sbtSchemaRegistryPlugin2_12","sbt":"1.13.0"},{"project":"sbtSchemaRegistryPlugin","sbt":"2.0.0"},{"project":"sbtSchemaRegistryPlugin","sbt":"2.0.9"}]}'
+          PR_MATRIX='{"include":[{"project":"sbtSchemaRegistryPlugin2_12","sbt":"1.13.0"},{"project":"sbtSchemaRegistryPlugin","sbt":"2.0.9"}]}'
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" || "$GITHUB_REF" == refs/heads/release/* ]]; then
+            runtime="true"
+            compat_matrix="true"
+            workflow_scripts="true"
+          else
+            if [[ "$EVENT_NAME" == "pull_request" ]]; then
+              BASE="$PR_BASE_SHA"
+              HEAD="$PR_HEAD_SHA"
+            else
+              BASE="$PUSH_BEFORE"
+              HEAD="$PUSH_AFTER"
+            fi
+
+            if [[ -z "$BASE" || "$BASE" == "0000000000000000000000000000000000000000" ]] \
+              || ! git cat-file -e "${BASE}^{commit}" 2>/dev/null \
+              || ! git cat-file -e "${HEAD}^{commit}" 2>/dev/null; then
+              runtime="true"
+              compat_matrix="true"
+              workflow_scripts="true"
+            else
+              changed="$(git diff --name-only "$BASE" "$HEAD")"
+              if grep -qE '^(plugin/|it/|project/|build\.sbt$|\.scalafmt\.conf$|\.sbtopts$|\.github/workflows/ci\.yml$|\.github/actions/sbt-setup/)' <<<"$changed"; then
+                runtime="true"
+              fi
+              if [[ "$EVENT_NAME" != "pull_request" ]] \
+                || grep -qE '^(build\.sbt$|project/|plugin/src/main/scala-2\.12/|plugin/src/main/scala-3/|\.github/workflows/ci\.yml$|\.github/actions/sbt-setup/)' <<<"$changed"; then
+                compat_matrix="true"
+              fi
+              if grep -qE '^(scripts/test-sbt-upgrade-parity-scope\.sh$|\.github/workflows/sbt-upgrade-parity\.yml$|\.github/workflows/ci\.yml$)' <<<"$changed"; then
+                workflow_scripts="true"
+              fi
+            fi
+          fi
+
+          if [[ "$compat_matrix" == "true" ]]; then
+            scripted_matrix="$FULL_MATRIX"
+          else
+            scripted_matrix="$PR_MATRIX"
+          fi
+
+          {
+            echo "runtime=$runtime"
+            echo "workflow_scripts=$workflow_scripts"
+            echo "scripted_matrix=$scripted_matrix"
+          } >> "$GITHUB_OUTPUT"
+
   format:
     name: Check Formatting
+    needs: [changes]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.changes.outputs.runtime == 'true'
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/sbt-setup
-      - run: sbt scalafmtCheckAll scalafmtSbtCheck
+        if: needs.changes.outputs.runtime == 'true'
+      - if: needs.changes.outputs.runtime == 'true'
+        run: sbt scalafmtCheckAll scalafmtSbtCheck
+      - name: Skip notice
+        if: needs.changes.outputs.runtime != 'true'
+        run: echo "No Scala/sbt files changed; skipping scalafmt check."
 
   workflow-scripts:
     name: Workflow scripts
+    needs: [changes]
+    if: needs.changes.outputs.workflow_scripts == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # The parity gate is self-contained, so its scope decision (does this PR upgrade sbt?) is
       # tested by running the block the workflow marks against fixture build.properties trees.
       - run: scripts/test-sbt-upgrade-parity-scope.sh
 
   test:
     name: Test (${{ matrix.project }})
+    needs: [changes]
+    if: needs.changes.outputs.runtime == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -55,15 +148,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: ./.github/actions/sbt-setup
-      - name: Compile
-        run: sbt "${{ matrix.project }}/compile"
-      - name: Binary compatibility (MiMa)
-        # Blocking on both axes, each row against its own 1.9.0 artifact (build.sbt), run by the
+      - name: Compile, MiMa, and Test
+        # Single sbt session saves two JVM/launcher startups; MiMa runs before `coverage` instruments classes.
+        # MiMa is blocking on both axes, each row against its own 1.9.0 artifact (build.sbt), run by the
         # sbt 2 build of sbt-mima-plugin that the sbt 2.0.9 launcher loads.
-        run: sbt "${{ matrix.project }}/mimaReportBinaryIssues"
-      - name: Test
-        run: sbt coverage "${{ matrix.project }}/test" "${{ matrix.project }}/coverageReport" coverageOff
+        run: sbt "${{ matrix.project }}/compile" "${{ matrix.project }}/mimaReportBinaryIssues" coverage "${{ matrix.project }}/test" "${{ matrix.project }}/coverageReport" coverageOff
       - name: Upload coverage reports to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
@@ -71,6 +162,8 @@ jobs:
 
   it-test:
     name: Integration Test (${{ matrix.project }})
+    needs: [changes]
+    if: needs.changes.outputs.runtime == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -82,12 +175,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: ./.github/actions/sbt-setup
       - name: Integration Test
         run: sbt "${{ matrix.project }}/test"
 
   scripted:
     name: Scripted (sbt ${{ matrix.sbt }})
+    needs: [changes]
+    if: needs.changes.outputs.runtime == 'true'
     runs-on: ubuntu-24.04
     # Each fixture boots its own Kafka + Schema Registry containers (~45s each) across ~27 fixtures;
     # the sbt-2 legs also compile fixture metabuilds with Scala 3. 20 min is too tight once the
@@ -95,18 +191,10 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      matrix:
-        # Each axis runs on its declared minimum (pluginCrossBuild / sbtVersion in build.sbt, which is
-        # also scripted's default) and on the newest release of its sbt line.
-        include:
-          - project: 'sbtSchemaRegistryPlugin2_12'
-            sbt: '1.12.12'
-          - project: 'sbtSchemaRegistryPlugin2_12'
-            sbt: '1.13.0'
-          - project: 'sbtSchemaRegistryPlugin'
-            sbt: '2.0.0'
-          - project: 'sbtSchemaRegistryPlugin'
-            sbt: '2.0.9'
+      # Each axis runs on its declared minimum (pluginCrossBuild / sbtVersion in build.sbt, which is
+      # also scripted's default) and on the newest release of its sbt line on main/release/compat PRs,
+      # or on the newest release per axis (1.13.0, 2.0.9) on ordinary code PRs.
+      matrix: ${{ fromJSON(needs.changes.outputs.scripted_matrix) }}
     env:
       # Testcontainers boots from sbt's meta-build classloader, where strategy
       # ServiceLoader discovery finds no socket strategy. Point it at the daemon
@@ -116,6 +204,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: ./.github/actions/sbt-setup
       - name: Scripted tests
         # Some tests assert expected failures (-> prefix in sbt scripted).
