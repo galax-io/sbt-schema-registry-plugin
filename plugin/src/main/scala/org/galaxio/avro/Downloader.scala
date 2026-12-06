@@ -19,13 +19,16 @@ final class Downloader private[avro] (
   override def close(): Unit =
     Try(closeAction()).failed.foreach(e => logger.warn(s"Failed to close schema registry client: ${e.getMessage}"))
 
-  def schemaSubjectToFile(subject: RegistrySubject): Either[DownloadError, Path] =
+  private[avro] def saveSchema(subject: RegistrySubject): Either[DownloadError, SavedSchema] =
     for {
       _                  <- validateSubjectName(subject.name)
       resolved           <- fetchSchema(subject)
       (version, body, st) = resolved
-      path               <- writeSchema(subject.name, version, body, st)
-    } yield path
+      saved              <- writeSchema(subject.name, version, body, st)
+    } yield saved
+
+  def schemaSubjectToFile(subject: RegistrySubject): Either[DownloadError, Path] =
+    saveSchema(subject).map(_.path)
 
   private def validateSubjectName(name: String): Either[DownloadError, Unit] =
     if (name.contains('/') || name.contains('\\')) Left(DownloadError.InvalidSubjectName(name))
@@ -56,13 +59,14 @@ final class Downloader private[avro] (
       version: Int,
       body: String,
       schemaType: SchemaType,
-  ): Either[DownloadError, Path] =
+  ): Either[DownloadError, SavedSchema] =
     Try {
       if (Files.notExists(schemaOutputDir)) Files.createDirectories(schemaOutputDir)
       val fileName = s"$subjectName-$version.${schemaType.extension}"
-      val path     = Files.write(schemaOutputDir.resolve(fileName), body.getBytes(StandardCharsets.UTF_8))
+      val bytes    = body.getBytes(StandardCharsets.UTF_8)
+      val path     = Files.write(schemaOutputDir.resolve(fileName), bytes)
       logger.info(s"Saved schema $subjectName to $path")
-      path
+      SavedSchema(subjectName, version, path, Sha256.ofBytes(bytes))
     }.toEither.left.map(DownloadError.WriteError(schemaOutputDir, _))
 
   private def versionLabel(subject: RegistrySubject): String = subject match {
@@ -70,6 +74,11 @@ final class Downloader private[avro] (
     case _: RegistrySubject.Latest    => "latest"
   }
 }
+
+/** A schema file written by `Downloader.saveSchema`: `version` is the one the registry returned, `sha256` the SHA-256 of the
+  * bytes written.
+  */
+private[avro] final case class SavedSchema(subject: String, version: Int, path: Path, sha256: String)
 
 object Downloader {
   val defaultCacheSize = 200

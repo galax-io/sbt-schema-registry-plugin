@@ -114,6 +114,36 @@ class IncrementalDownloadIntegrationSpec extends AnyFlatSpec with Matchers with 
     } finally freshClient.close()
   }
 
+  it should "download each version once over v1 → v2 → v1 against the real registry" in withTempDir { dir =>
+    val subject  = "incr.test.Cache"
+    val v1Schema =
+      """{"type":"record","name":"Cache","namespace":"incr.test","fields":[{"name":"id","type":"long"}]}"""
+    val v2Schema =
+      """{"type":"record","name":"Cache","namespace":"incr.test","fields":[{"name":"id","type":"long"},{"name":"qty","type":"int","default":0}]}"""
+    registryClient.register(subject, avroSchema(v1Schema))
+    registryClient.register(subject, avroSchema(v2Schema))
+
+    def cfg(version: Int): DownloadConfig =
+      DownloadConfig(
+        subjects = Seq(RegistrySubject(subject, version)),
+        patterns = Seq.empty,
+        incremental = true,
+        parallelism = 1,
+        retries = 0,
+        resolveReferences = false,
+        targetFolder = dir.resolve("avro"),
+        manifestFile = dir.resolve("cache").resolve(".schema-versions.json"),
+      )
+
+    val succeeded = List(1, 2, 1).map { version =>
+      DownloadOrchestrator.runForRegistry(registryClient, cfg(version), registryUrl, silentLogger).map(_.succeeded)
+    }
+
+    succeeded shouldBe List(Right(1), Right(1), Right(0))
+    Files.exists(dir.resolve("avro").resolve(s"$subject-1.avsc")) shouldBe true
+    Files.exists(dir.resolve("avro").resolve(s"$subject-2.avsc")) shouldBe true
+  }
+
   // "download all when manifest empty" duplicates the first-run scenario above and
   // IncrementalResolverSpec ("download all subjects when manifest is empty"); the JSON round-trip is
   // pure and owned by VersionManifestSpec. Both removed as registry-free duplicates.

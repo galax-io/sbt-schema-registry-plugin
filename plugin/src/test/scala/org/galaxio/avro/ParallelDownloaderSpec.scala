@@ -204,4 +204,69 @@ class ParallelDownloaderSpec extends AnyFlatSpec with Matchers with MockitoSugar
     noException should be thrownBy ParallelDownloader(mock[Downloader], 1, noRetry, testLogger)
     noException should be thrownBy ParallelDownloader(mock[Downloader], 32, noRetry, testLogger)
   }
+
+  // --- saveAll: one result per subject with the saved schema, same retries and progress as downloadAll ---
+
+  private def saved(name: String, version: Int): SavedSchema =
+    SavedSchema(name, version, Paths.get(s"/out/$name-$version.avsc"), "0" * 64)
+
+  private def savingDownloader(results: Map[String, Either[DownloadError, SavedSchema]]): Downloader = {
+    val dl = mock[Downloader]
+    when(dl.saveSchema(any[RegistrySubject]()))
+      .thenAnswer((inv: InvocationOnMock) => results(inv.getArgument[RegistrySubject](0).name))
+    dl
+  }
+
+  "ParallelDownloader.saveAll" should "return a result with the saved schema for every subject" in {
+    val dl      = savingDownloader(
+      Map(
+        "subject-a" -> Right(saved("subject-a", 1)),
+        "subject-b" -> Right(saved("subject-b", 2)),
+        "subject-c" -> Right(saved("subject-c", 3)),
+      ),
+    )
+    val pd      = ParallelDownloader(dl, parallelism = 2, noRetry, testLogger)
+    val results = pd.saveAll(subjects3)
+
+    results.map(_._1) shouldBe subjects3
+    results.map(_._2) shouldBe List(Right(saved("subject-a", 1)), Right(saved("subject-b", 2)), Right(saved("subject-c", 3)))
+  }
+
+  it should "let the failure of one subject leave the others saved" in {
+    val boom    = DownloadError.SchemaFetchFailed("subject-b", new IOException("boom"))
+    val dl      = savingDownloader(
+      Map("subject-a" -> Right(saved("subject-a", 1)), "subject-b" -> Left(boom), "subject-c" -> Right(saved("subject-c", 3))),
+    )
+    val pd      = ParallelDownloader(dl, parallelism = 2, noRetry, testLogger)
+    val results = pd.saveAll(subjects3).toMap
+
+    results(RegistrySubject.Latest("subject-a")).isRight shouldBe true
+    results(RegistrySubject.Latest("subject-b")) shouldBe Left(boom)
+    results(RegistrySubject.Latest("subject-c")).isRight shouldBe true
+  }
+
+  it should "retry a failed read through the retry policy" in {
+    val retryPolicy = RetryPolicy(maxRetries = 2, initialDelayMs = 1, backoffMultiplier = 1.0)
+    var calls       = 0
+    val dl          = mock[Downloader]
+    when(dl.saveSchema(any[RegistrySubject]()))
+      .thenAnswer((_: InvocationOnMock) => {
+        calls += 1
+        Left(DownloadError.SchemaFetchFailed("flaky", new IOException("nope")))
+      })
+
+    val results =
+      ParallelDownloader(dl, parallelism = 1, retryPolicy, testLogger).saveAll(List(RegistrySubject.Latest("flaky")))
+
+    results.head._2.isLeft shouldBe true
+    calls shouldBe 3
+  }
+
+  it should "log progress like downloadAll" in {
+    val logger = testLogger
+    val dl     = savingDownloader(Map("subject-a" -> Right(saved("subject-a", 1))))
+    ParallelDownloader(dl, parallelism = 1, noRetry, logger).saveAll(List(RegistrySubject.Latest("subject-a")))
+
+    org.mockito.Mockito.verify(logger).info("Downloaded subject-a (1/1)")
+  }
 }

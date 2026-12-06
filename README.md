@@ -80,10 +80,11 @@ Schema files are saved as `<subject>-<version>.avsc` in `schemaRegistryTargetFol
 The build will fail if any schema download fails.
 
 > **Output file behaviour**: by default incremental download is enabled
-> (`schemaRegistryIncremental := true`). The task records downloaded versions in a manifest
-> (`.schema-versions.json` under the project's sbt cache directory) and skips any subject whose
-> version is already current, so unchanged schemas are not re-fetched or re-written. Set
-> `schemaRegistryIncremental := false` to overwrite every file on every run. For
+> (`schemaRegistryIncremental := true`). The task records every schema file it writes in a manifest
+> (`.schema-versions.json` under the project's sbt cache directory). The cache key is the registry
+> (its address and, for Confluent Cloud, `bearer.auth.logical.cluster`), the subject and the version, and a version is taken from disk only after the SHA-256 of the file
+> matches the hash recorded when it was written, so unchanged schemas are not re-fetched or
+> re-written. Set `schemaRegistryIncremental := false` to overwrite every file on every run. For
 > `RegistrySubject.latest(...)` subjects the version number is resolved at task-run time, so the
 > output filename (e.g. `my-subject-7.avsc`) may change between runs when the latest version advances.
 
@@ -134,12 +135,6 @@ To download only the explicitly requested subjects (the pre-1.7 behaviour), disa
 schemaRegistryResolveReferences := false
 ```
 
-> **Known limitation**: the incremental-download manifest keys by subject name (one version per
-> subject). If a single run resolves two different versions of the same subject, only the
-> last-written version is recorded, so the other may be re-downloaded (identical bytes) on a
-> later incremental run. This is wasteful but never incorrect, and only affects the rare
-> divergent-version case.
-
 ## Download Options
 
 ### Wildcard subject patterns
@@ -154,9 +149,20 @@ schemaRegistrySubjectPatterns := Seq("""order-.*-value""", """.*\.events""")
 
 ### Incremental download
 
-Enabled by default. Downloaded versions are tracked in a `.schema-versions.json` manifest under
-the project's sbt cache directory, and subjects already at the current version are skipped.
-Disable to always re-fetch and overwrite:
+Enabled by default. The `.schema-versions.json` manifest under the project's sbt cache directory
+records each schema file the task wrote: the registry address (without credentials), the subject,
+the version, the file name and the SHA-256 of the written bytes.
+
+- The cache tells registries, subjects and versions apart. A version is taken from disk only if
+  the SHA-256 of its file equals the hash recorded after it was downloaded.
+- A version is downloaded again if it has no record, if the registry changed, or if its file is
+  missing, cannot be read or was modified.
+- The first run after updating from 1.10.4, like a run after `clean`, downloads every version it
+  needs once.
+- Files of other versions are never deleted, so switching `v3 → v4 → v3` downloads each version
+  once.
+- A version in the registry is treated as immutable. To fetch everything again, run once with
+  `schemaRegistryIncremental := false`:
 
 ```sbt
 schemaRegistryIncremental := false

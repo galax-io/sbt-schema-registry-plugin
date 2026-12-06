@@ -34,10 +34,15 @@ final case class DownloadSummary(
   */
 object DownloadOrchestrator {
 
-  def run(
+  /** Download run whose cache entries are keyed by `registryUrl` (credentials stripped), the client settings that pick a
+    * registry behind it (`bearer.auth.logical.cluster`), subject and version.
+    */
+  def runForRegistry(
       client: SchemaRegistryClient,
       cfg: DownloadConfig,
+      registryUrl: String,
       logger: Logger,
+      properties: Map[String, String] = Map.empty,
   ): Either[DownloadError, DownloadSummary] =
     validate(cfg) match {
       case Some(err) => Left(err)
@@ -45,8 +50,18 @@ object DownloadOrchestrator {
         for {
           resolvedSubjects <- resolveSubjects(client, cfg, logger)
           expandedSubjects <- expandReferences(client, cfg, resolvedSubjects, logger)
-        } yield download(client, cfg, expandedSubjects, logger)
+        } yield download(client, cfg, CacheManifest.registryOf(registryUrl, properties), expandedSubjects, logger)
     }
+
+  /** Download run that checks the SHA-256 of cached files but does not tell registries apart: entries are keyed by an empty
+    * registry address.
+    */
+  def run(
+      client: SchemaRegistryClient,
+      cfg: DownloadConfig,
+      logger: Logger,
+  ): Either[DownloadError, DownloadSummary] =
+    runForRegistry(client, cfg, "", logger)
 
   /** First range violation in the config, if any — shared with the plugin so it can fail fast before opening a registry client.
     * Keeps the orchestrator self-contained for direct callers.
@@ -90,19 +105,23 @@ object DownloadOrchestrator {
   private def download(
       client: SchemaRegistryClient,
       cfg: DownloadConfig,
+      registry: String,
       expandedSubjects: List[RegistrySubject],
       logger: Logger,
   ): DownloadSummary = {
-    val manifest = loadManifest(cfg.manifestFile, cfg.incremental, logger)
+    val cache = loadCache(cfg.manifestFile, cfg.incremental, logger)
 
     val decisions =
       if (cfg.incremental)
-        IncrementalResolver.plan(
-          manifest,
+        CachePlanner.plan(
+          cache,
+          registry,
           expandedSubjects,
+          cfg.targetFolder,
           s =>
             Try(client.getLatestSchemaMetadata(s).getVersion: Int).toEither.left
               .map(DownloadError.SchemaFetchFailed(s, _)),
+          Sha256.ofFile,
         )
       else
         expandedSubjects.map(s => DownloadDecision.Download(s, "incremental disabled"))
@@ -125,38 +144,33 @@ object DownloadOrchestrator {
     val toDownload = downloads.collect { case d: DownloadDecision.Download => d }
     toDownload.foreach(d => logger.info(s"${d.subject.name}: ${d.reason}"))
 
-    val downloadResults = parallelDownloader.downloadAll(toDownload.map(_.subject))
+    val saveResults = parallelDownloader.saveAll(toDownload.map(_.subject))
 
-    // Key by the full subject (name + version), not just name: reference resolution can yield
-    // divergent pinned versions of the same subject, and a name-only map collapses them — wiring a
-    // succeeded download to the wrong decision's resolved version in the manifest.
-    val decisionsBySubject = toDownload.map(d => d.subject -> d).toMap
-    val failures           = downloadResults.collect { case (s, Left(e)) => s -> e }
+    val failures = saveResults.collect { case (s, Left(e)) => s -> e }
 
-    val downloaded = downloadResults.collect { case (s, Right(_)) =>
-      decisionsBySubject.get(s).flatMap(_.resolvedVersion).map(s.name -> _)
-    }.flatten
-
-    if (cfg.incremental && downloaded.nonEmpty) {
-      val newManifest = IncrementalResolver.updatedManifest(manifest, downloaded)
-      writeManifest(cfg.manifestFile, newManifest, logger)
+    // The record names what was written: the version the registry returned and the hash of the bytes.
+    // Failed downloads add nothing; they confirm no version.
+    val saved = saveResults.collect { case (_, Right(sv)) =>
+      CacheEntry(registry, sv.subject, sv.version, sv.path.getFileName.toString, sv.sha256)
     }
 
-    DownloadSummary(downloadResults.count(_._2.isRight), skips.size, failures)
+    if (cfg.incremental && saved.nonEmpty) writeCache(cfg.manifestFile, cache.recorded(saved), logger)
+
+    DownloadSummary(saved.size, skips.size, failures)
   }
 
-  private[avro] def loadManifest(path: Path, incremental: Boolean, logger: Logger): VersionManifest =
-    if (!incremental || !Files.exists(path)) VersionManifest.empty
+  private[avro] def loadCache(path: Path, incremental: Boolean, logger: Logger): CacheManifest =
+    if (!incremental || !Files.exists(path)) CacheManifest.empty
     else
       Try(new String(Files.readAllBytes(path), StandardCharsets.UTF_8)).toEither
-        .flatMap(VersionManifest.fromJson) match {
+        .flatMap(CacheManifest.fromJson) match {
         case Right(m) => m
         case Left(_)  =>
           logger.warn("Version manifest corrupted, re-downloading all schemas")
-          VersionManifest.empty
+          CacheManifest.empty
       }
 
-  private[avro] def writeManifest(path: Path, manifest: VersionManifest, logger: Logger): Unit =
+  private[avro] def writeCache(path: Path, manifest: CacheManifest, logger: Logger): Unit =
     Try {
       Files.createDirectories(path.getParent)
       Files.write(path, manifest.toJson.getBytes(StandardCharsets.UTF_8))

@@ -1,5 +1,8 @@
 package org.galaxio.avro
 
+/** The version-number planner of 1.10.4. `schemaRegistryDownload` now works through `CacheManifest` and `CachePlanner`; this
+  * object is kept for compatibility and is not deprecated.
+  */
 object IncrementalResolver {
 
   def plan(

@@ -105,7 +105,8 @@ object SchemaDownloaderPlugin extends AutoPlugin {
           schemaRegistryAuth.value,
           schemaRegistryProperties.value,
         ) { client =>
-          DownloadOrchestrator.run(client, cfg, logger) match {
+          DownloadOrchestrator
+            .runForRegistry(client, cfg, schemaRegistryUrl.value, logger, schemaRegistryProperties.value) match {
             case Left(err)      =>
               err.cause.foreach(logger.trace(_))
               sys.error(err.message)
