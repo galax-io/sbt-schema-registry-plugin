@@ -45,20 +45,7 @@ lazy val root = (project in file("."))
       IO.write(showDir / "project" / "build.properties", s"sbt.version=$currentSbt\n")
       IO.copyFile(baseDirectory.value / "project" / "plugins.sbt", showDir / "project" / "plugins.sbt")
       IO.write(showDir / ".sbtopts", "--server\n")
-      IO.write(
-        showDir / "build.sbt",
-        s"""import org.galaxio.avro.SchemaRegistryAuth
-           |
-           |lazy val defaultAuth = (project in file("default-auth"))
-           |  .settings(scalaVersion := "2.12.21")
-           |
-           |lazy val root = (project in file("."))
-           |  .settings(
-           |    scalaVersion       := "2.12.21",
-           |    schemaRegistryAuth := Some(SchemaRegistryAuth.BasicAuth("$testUsername", "$testPassword")),
-           |  )
-           |""".stripMargin,
-      )
+      IO.copyFile(baseDirectory.value / "build.sbt", showDir / "build.sbt")
       val ivyHome        = sys.props
         .get("sbt.ivy.home")
         .orElse(sys.props.get("ivy.home"))
@@ -70,9 +57,7 @@ lazy val root = (project in file("."))
         "sbt.boot.directory",
         "sbt.global.base",
         "coursier.cache",
-      ).flatMap(k => sys.props.get(k).map(k -> _)))
-        .map { case (k, v) => shellQuote(s"-D$k=$v") }
-        .mkString(" ")
+      ).flatMap(k => sys.props.get(k).map(k -> _))).map { case (k, v) => shellQuote(s"-D$k=$v") }.mkString(" ")
       val pluginArg      = shellQuote(s"-Dplugin.version=$pluginVersion")
       val script         =
         s"""#!/usr/bin/env sh
