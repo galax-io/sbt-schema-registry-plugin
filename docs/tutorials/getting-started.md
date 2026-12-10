@@ -161,7 +161,7 @@ The output should look like:
 
 ```text
 [info] orders-value: v2: no verified cache entry
-[info] Downloading schema orders-value version=latest
+[info] Downloading schema orders-value version=2
 [info] Saved schema orders-value to .../schema-registry-demo/src/main/avro/orders-value-2.avsc
 [info] Downloaded orders-value (1/1)
 [info] 1 downloaded, 0 skipped, 0 failed
