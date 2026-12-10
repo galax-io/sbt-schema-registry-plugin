@@ -6,7 +6,7 @@ All public tasks and settings are defined in `org.galaxio.avro.SchemaDownloaderP
 
 Root-level tasks delegate to `Compile`: invoking `sbt schemaRegistryDownload` runs `Compile / schemaRegistryDownload`, and the same applies to `schemaRegistryRegister`, `schemaRegistryTestCompatibility`, and `schemaRegistryListSubjects`.
 
-On sbt 2.x, all four tasks are wrapped in `Def.uncached` via `PluginCompat` so they always execute rather than returning a cached result.
+On sbt 2.x, all four tasks use `Def.uncached` so they always execute rather than returning a cached result.
 
 ### `schemaRegistryDownload`
 
@@ -172,7 +172,7 @@ schemaRegistryCacheSize := 500
 
 - **Signature**: `settingKey[Option[SchemaRegistryAuth]]`
 - **Default**: `None`
-- **Limits**: When `Some(SchemaRegistryAuth.BasicAuth(user, pass))` is set, `Downloader.buildConfig` injects `"basic.auth.credentials.source" -> "USER_INFO"` and `"basic.auth.user.info" -> s"$user:$pass"`, overriding matching keys in `schemaRegistryProperties`.
+- **Limits**: When `Some(SchemaRegistryAuth.BasicAuth(user, pass))` is set, the plugin injects `"basic.auth.credentials.source" -> "USER_INFO"` and `"basic.auth.user.info" -> s"$user:$pass"` into the Confluent client configuration, overriding matching keys in `schemaRegistryProperties`.
 - **Example**:
 
 ```sbt

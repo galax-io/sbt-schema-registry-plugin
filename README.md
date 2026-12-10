@@ -59,20 +59,8 @@ Full documentation lives under [docs/](docs/README.md), organized into four sect
 
 - **[Tutorials](docs/tutorials/README.md)** — a step-by-step introductory lesson for registering, checking, and downloading your first Avro schema.
 - **[How-to Guides](docs/how-to/README.md)** — task-oriented recipes for build lifecycle hooks, Protobuf/JSON Schema registration, Basic Auth/TLS configuration, and subject discovery.
-- **[Reference](docs/reference/README.md)** — exact specifications of all sbt keys, Scala domain types, error models, cache manifest format, dependency coordinates, and build commands.
+- **[Reference](docs/reference/README.md)** — exact specifications of all sbt keys, Scala domain types, error models, cache manifest format, and dependency coordinates.
 - **[Explanation](docs/explanation/README.md)** — architectural context and design rationale behind the download pipeline, SHA-256 incremental caching, and sbt 1.x/2.x cross-building.
-
-## Development
-
-Built with **sbt 2.0.9** on **JDK 17+**.
-
-```bash
-sbt scalafmtAll scalafmtSbt   # format Scala and sbt sources
-sbt +compile +test            # compile and run unit tests on both axes
-sbt it/test it2_12/test       # run Testcontainers integration tests (requires Docker)
-```
-
-See the [Compatibility, File Formats, and Development Reference](docs/reference/compatibility-and-formats.md) for scripted test commands, CI gating, MiMa checks, and the tag-driven release workflow.
 
 ## License
 

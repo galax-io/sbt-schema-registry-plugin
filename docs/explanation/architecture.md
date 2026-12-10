@@ -25,15 +25,15 @@ Early versions of small sbt plugins often mix `SettingKey` extraction, HTTP clie
 Instead, `SchemaDownloaderPlugin` acts solely as the sbt adapter:
 
 - It reads sbt settings, validates early user inputs, opens a `CachedSchemaRegistryClient` via `Using.resource`, and translates domain errors (`DownloadError` or `RegistryError`) into sbt build failures (`sys.error`).
-- All domain logic lives in focused Scala collaborators (`DownloadOrchestrator`, `SubjectResolver`, `ReferenceResolver`, `CachePlanner`, `ParallelDownloader`, `Downloader`, `Registrar`, `CompatibilityChecker`, and `SubjectExplorer`).
+- All domain logic lives in focused Scala collaborators (`DownloadOrchestrator`, `SubjectResolver`, `ReferenceResolver`, `ParallelDownloader`, `Downloader`, `Registrar`, `CompatibilityChecker`, and `SubjectExplorer`).
 
 ## Why dependencies are injected
 
-Domain collaborators accept a `SchemaRegistryClient` (or pure functions such as `(String, Option[Int]) => Either[DownloadError, ResolvedSchema]` and `Path => FileDigest`) rather than constructing HTTP clients or reading global state internally.
+Domain collaborators accept a `SchemaRegistryClient` (or pure functions such as `(String, Option[Int]) => Either[DownloadError, ResolvedSchema]`) rather than constructing HTTP clients or reading global state internally.
 
 This choice gives two practical benefits:
 
-1. **Fast unit testing of pure rules:** Graph traversal (`ReferenceResolver`), cache decisions (`CachePlanner`), and error partitioning (`Registrar`, `CompatibilityChecker`) are tested with simple in-memory stubs and mock collaborators without touching Docker or the filesystem.
+1. **Fast unit testing of pure rules:** Graph traversal (`ReferenceResolver`), incremental cache planning, and error partitioning (`Registrar`, `CompatibilityChecker`) are tested with simple in-memory stubs and mock collaborators without touching Docker or the filesystem.
 2. **Real wire verification at the integration boundary:** Because `Downloader`, `Registrar`, `CompatibilityChecker`, `SubjectExplorer`, and `SubjectResolver` accept any `SchemaRegistryClient`, integration suites pass a real `CachedSchemaRegistryClient` talking to Testcontainers Kafka and Schema Registry containers—catching Confluent client quirks (such as nullable `getReferences` lists or boxed `java.lang.Integer` versions) that unit mocks cannot reveal.
 
 ## Related documentation

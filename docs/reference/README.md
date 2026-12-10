@@ -7,6 +7,6 @@ This section provides the exact technical specifications for `sbt-schema-registr
 - [sbt Keys Reference](sbt-keys.md) — every public sbt task and setting (`schemaRegistryDownload`, `schemaRegistryRegister`, `schemaRegistryTestCompatibility`, `schemaRegistryListSubjects`, and all configuration keys), their types, defaults, bounds, and behaviors.
 - [Domain Types and Error Model Reference](domain-types.md) — public Scala types in `org.galaxio.avro` (`RegistrySubject`, `RegistryRegistration`, `SchemaType`, `SchemaReference`, `SchemaRegistryAuth`), result types, error ADTs, and core orchestration components.
 
-## Compatibility, formats, and tooling
+## Compatibility, formats, and dependencies
 
-- [Compatibility, File Formats, and Development Reference](compatibility-and-formats.md) — supported sbt and Scala cross-build axes, Confluent dependencies, output filename layout, `.schema-versions.json` cache manifest schema, local test/formatting commands, and CI release workflow details.
+- [Compatibility and Formats Reference](compatibility-and-formats.md) — supported sbt and Scala cross-build axes, Confluent dependencies, output filename layout, and `.schema-versions.json` cache manifest schema.

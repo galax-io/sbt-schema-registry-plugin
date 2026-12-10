@@ -4,23 +4,20 @@
 
 ## Why the plugin cross-builds by sbt version, not project Scala version
 
-An sbt plugin runs inside **sbt's own build JVM**, not inside the application's compiled runtime. Because sbt 1.x uses Scala 2.12 and sbt 2.x uses Scala 3, the plugin cross-builds two artifacts from the same `plugin/src/main/scala` source tree via `projectMatrix`:
+An sbt plugin runs inside **sbt's own build JVM**, not inside the application's compiled runtime. Because sbt 1.x uses Scala 2.12 and sbt 2.x uses Scala 3, the plugin cross-builds two artifacts:
 
 - `_2.12_1.0` (Scala `2.12.21`, targeting sbt `1.12.12+`)
 - `_sbt2_3` (Scala `3.8.4`, targeting sbt `2.0.0+`)
 
 Regardless of whether your application compiles with Scala 2.12, Scala 2.13, or Scala 3, `addSbtPlugin("org.galaxio" % "sbt-schema-registry-plugin" % "<version>")` automatically resolves the artifact matching your **sbt launcher** version.
 
-## Why `PluginCompat` and `Def.uncached` exist
+## Why sbt 2.x tasks use `Def.uncached`
 
 In sbt 2.x, tasks are cached by default based on their inputs and return values. Because all four plugin tasks (`schemaRegistryDownload`, `schemaRegistryRegister`, `schemaRegistryTestCompatibility`, and `schemaRegistryListSubjects`) perform side effects—network calls to Schema Registry, writing schema files, or printing live subject listings—and return `Unit`, default task caching in sbt 2.x would treat repeated runs with unchanged sbt settings as cache hits and silently skip execution.
 
-To keep nearly 100% of the plugin in one shared source tree without duplicating task definitions, `sbt-schema-registry-plugin` isolates this difference behind `PluginCompat`:
-
-- On the sbt 2.x / Scala 3 axis (`plugin/src/main/scala-3`), `Def.uncached` is native sbt 2 API and forces side-effecting tasks to execute on every invocation.
-- On the sbt 1.x / Scala 2.12 axis (`plugin/src/main/scala-2.12`), `PluginCompat` supplies an implicit no-op `Def.uncached` extension method so the shared task bodies compile identically.
-
-Similarly, `scala-collection-compat` is added only on the Scala 2.12 axis so the shared sources can use `scala.jdk.CollectionConverters` cleanly under `-Xfatal-warnings` / `-Werror` on both Scala 2.12 and Scala 3.
+- On sbt 2.x, each task uses `Def.uncached` so it always executes against the registry on every invocation.
+- On sbt 1.x, tasks are not cached by default and always execute on invocation.
+- On the Scala 2.12 (sbt 1.x) axis, `scala-collection-compat` is included as a dependency to provide `scala.jdk.CollectionConverters` (which is built into the Scala 3 standard library on the sbt 2.x axis).
 
 ## Why Protobuf and JSON Schema providers are optional dependencies
 
@@ -30,5 +27,5 @@ Forcing those providers onto every consumer's `project/plugins.sbt` classpath wo
 
 ## Related documentation
 
-- For exact versions and artifact coordinates, see [Compatibility, File Formats, and Development Reference](../reference/compatibility-and-formats.md).
+- For exact versions and artifact coordinates, see [Compatibility and Formats Reference](../reference/compatibility-and-formats.md).
 - For adding Protobuf or JSON Schema providers to a project, see [How to validate and publish Avro, Protobuf, and JSON schemas to Schema Registry](../how-to/publish-and-validate-schemas.md).
