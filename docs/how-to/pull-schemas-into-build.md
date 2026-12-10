@@ -84,4 +84,4 @@ sbt 'set schemaRegistryIncremental := false' "Compile / schemaRegistryDownload"
 curl "$SCHEMA_REGISTRY_URL/subjects/<subject-name>/versions"
 ```
 
-- **Invalid subject name error:** subject names containing `/` or `\` are rejected before contacting the registry.
+- **Invalid subject name error:** subject names containing `/` or `\` are rejected by `Downloader` before fetching or writing the schema file.

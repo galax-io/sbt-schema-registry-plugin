@@ -20,8 +20,8 @@ Example output:
 
 ```text
 [info] Found 2 subject(s):
-[info]   order-value                               (versions: 1..3, compat: (default))
-[info]   user-value                                (versions: 1..5, compat: BACKWARD)
+[info]   order-value  (versions: 1..3, compat: (default))
+[info]   user-value   (versions: 1..5, compat: BACKWARD)
 ```
 
 - **To narrow large registries** with a case-insensitive substring filter before per-subject metadata is fetched, set `schemaRegistrySubjectFilter` for that command:
