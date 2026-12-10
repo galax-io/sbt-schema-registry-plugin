@@ -8,7 +8,7 @@ Downloading schemas in `schemaRegistryDownload` is organized as a staged pipelin
 
 1. **Pattern resolution (`SubjectResolver`)**: Regex patterns in `schemaRegistrySubjectPatterns` are expanded into `RegistrySubject.Latest` entries and combined with explicit `schemaRegistrySubjects`. Explicit entries come first during deduplication by subject name so a pinned version in `schemaRegistrySubjects` always overrides a wildcard match that would otherwise pull `latest`.
 2. **Transitive reference resolution (`ReferenceResolver`)**: Starting from the resolved roots, the plugin walks schema references breadth-first and resolves every referenced schema to a concrete `RegistrySubject.Pinned(subject, version)`.
-3. **Incremental planning (`CachePlanner`)**: Each expanded `(subject, version)` is checked against `.schema-versions.json` and the SHA-256 digest of the file on disk.
+3. **Incremental planning**: Each expanded `(subject, version)` is checked against `.schema-versions.json` and the SHA-256 digest of the file on disk.
 4. **Bounded-parallel fetch and manifest update (`ParallelDownloader` + `Downloader`)**: Only uncached or modified entries are fetched and written, after which newly saved files are recorded in the manifest.
 
 Putting **reference resolution before incremental caching** is essential. If incremental planning ran first and skipped a cached root schema, the plugin would never inspect that root's metadata and would silently miss transitive references that were deleted locally or added in a newly resolved `latest` version. Discovering the full dependency closure first guarantees completeness while still letting already-present referenced files be skipped during the cache check.
@@ -32,7 +32,7 @@ Earlier versions of the plugin (`1.10.4`) tracked only a `subject → version` m
 - Switching a pinned dependency from `v1` to `v2` and back to `v1` treated `v1` as stale even though `<subject>-1.<ext>` was still intact on disk.
 - Deleting or editing a schema file in `src/main/avro` was invisible if the manifest still recorded the matching version number.
 
-`CacheManifest` (format version `2`) resolves these issues by keying entries on `(registry, subject, version)` and recording the SHA-256 digest of the written bytes. The registry key strips `userinfo@` credentials from the URL (so credential changes do not invalidate the cache or leak secrets into the manifest) and appends `bearer.auth.logical.cluster` when configured. A cached file is skipped only when its current SHA-256 on disk matches the recorded hash. Files from older versions are intentionally left on disk so switching back avoids re-downloading.
+The format-2 `.schema-versions.json` manifest resolves these issues by keying entries on `(registry, subject, version)` and recording the SHA-256 digest of the written bytes. The registry key strips `userinfo@` credentials from the URL (so credential changes do not invalidate the cache or leak secrets into the manifest) and appends `bearer.auth.logical.cluster` when configured. A cached file is skipped only when its current SHA-256 on disk matches the recorded hash. Files from older versions are intentionally left on disk so switching back avoids re-downloading.
 
 ## Why retries are limited to fetch failures
 
@@ -40,5 +40,5 @@ Earlier versions of the plugin (`1.10.4`) tracked only a `subject → version` m
 
 ## Related documentation
 
-- For manifest format and settings bounds, see [Compatibility, File Formats, and Development Reference](../reference/compatibility-and-formats.md).
+- For manifest format and settings bounds, see [Compatibility and Formats Reference](../reference/compatibility-and-formats.md).
 - For configuring incremental mode, patterns, or references in a build, see [How to keep build-time schemas synchronized from Schema Registry](../how-to/pull-schemas-into-build.md).

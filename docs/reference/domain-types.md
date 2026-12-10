@@ -128,12 +128,12 @@ val reg = RegistryRegistration(
 
 These objects/classes in `org.galaxio.avro` implement the plugin's responsibilities:
 
-- `Downloader` (`object Downloader` / `final class Downloader`): builds `CachedSchemaRegistryClient` (`defaultCacheSize = 200`), fetches and writes `<subject>-<version>.<ext>`, and provides `referenceFetch`.
+- `Downloader` (`object Downloader` / `final class Downloader`): builds `CachedSchemaRegistryClient` (`defaultCacheSize = 200`) and fetches and writes `<subject>-<version>.<ext>` via `schemaSubjectToFile`.
 - `DownloadOrchestrator` (`DownloadConfig`, `DownloadSummary`): runs validation, pattern resolution, reference expansion, incremental planning, bounded-parallel download, and manifest updates.
 - `SubjectResolver` (`SubjectSpec`, `DownloadPlan`): compiles regex patterns and merges `Exact` and `Pattern` subjects (preserving first occurrence by subject name).
 - `ReferenceResolver` (`ResolvedSchema`): tail-recursive breadth-first graph walk over `SchemaReference` using `(subject, version)` identity.
-- `ParallelDownloader` (`MaxParallelism = 32`, `MaxRetries = 10`) and `BoundedParallel` (30-minute `AwaitTimeout`): bounded-concurrency execution with `RetryPolicy` (`maxRetries = 3`, `initialDelayMs = 100`, `backoffMultiplier = 2.0`).
+- `ParallelDownloader` (`MaxParallelism = 32`, `MaxRetries = 10`) and `BoundedParallel` (30-minute await timeout): bounded-concurrency execution with `RetryPolicy` (`maxRetries = 3`, `initialDelayMs = 100`, `backoffMultiplier = 2.0`).
 - `Registrar`: reads UTF-8 files, constructs `ParsedSchema` (including reflective loading of `ProtobufSchema` and `JsonSchema`), and registers subjects.
 - `CompatibilityChecker`: runs `testCompatibilityVerbose` per `RegistryRegistration` and produces `CompatibilityReport`.
 - `SubjectExplorer`: lists sorted subjects, applies `SubjectListing.nameMatches`, and fetches versions and best-effort compatibility concurrently.
-- `VersionManifest` / `IncrementalResolver`: retained as public compatibility API from 1.10.4; `schemaRegistryDownload` uses internal `CacheManifest` and `CachePlanner`.
+- `VersionManifest` / `IncrementalResolver`: retained as public compatibility API from 1.10.4; `schemaRegistryDownload` uses the format-2 `.schema-versions.json` SHA-256 cache instead.

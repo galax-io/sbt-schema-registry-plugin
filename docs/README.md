@@ -14,7 +14,7 @@ Goal-oriented recipes for everyday engineering tasks—integrating schema downlo
 
 ## [Reference](reference/README.md)
 
-Authoritative, factual specifications of every public sbt task and setting, Scala domain type, error model, file/manifest format, dependency coordinate, and build/test command.
+Authoritative, factual specifications of every public sbt task and setting, Scala domain type, error model, file/manifest format, and dependency coordinate.
 
 ## [Explanation](explanation/README.md)
 

@@ -35,7 +35,7 @@ resolvers ++= Seq(
 addSbtPlugin("org.galaxio" % "sbt-schema-registry-plugin" % "<plugin-version>")
 ```
 
-We add the Confluent resolver because `kafka-schema-registry-client` is hosted on Confluent's Maven repository rather than Maven Central—see [Compatibility, File Formats, and Development Reference](../reference/compatibility-and-formats.md).
+We add the Confluent resolver because `kafka-schema-registry-client` is hosted on Confluent's Maven repository rather than Maven Central—see [Compatibility and Formats Reference](../reference/compatibility-and-formats.md).
 
 ## 2. Write an Avro schema and configure `build.sbt`
 
