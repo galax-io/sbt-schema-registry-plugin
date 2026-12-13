@@ -12,6 +12,8 @@ on:
 permissions:
   contents: write
 
+cache-mode: none
+
 env:
   SBT_OPTS: -Dsbt.color=true -Dsbt.log.noformat=false -Dsbt.supershell=false
   JAVA_OPTS: -Xms2G -Xmx2G -Xss4M -XX:+UseG1GC
