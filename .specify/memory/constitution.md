@@ -98,9 +98,14 @@ Scala versions (e.g. `_` type wildcards, `: _*` vararg splices). Each such
 rule MUST be message-scoped (not category- or file-wide) and carry a comment
 explaining why a shared-source fix is impossible.
 
-- Comments MUST be used strictly for documentation (public API docs, docstrings, generated or
-  contract documentation), and say why, not what. They MUST NEVER explain hacks, workarounds,
-  or unclear code — fix the underlying code or design instead.
+- **Documentation-only comments:** Code comments MUST be used strictly for documentation
+  attached to packages or declarations (public API docs, docstrings, generated or contract
+  documentation) and mandatory tool directives (`// Deprecated:`, `//nolint:` with reason,
+  `//go:`, `# shellcheck disable=`, action SHA version pins, or compiler-warning suppressions).
+  Explanatory comments inside function, method, or test bodies — whether explaining what or
+  why, or excusing hacks, workarounds, or unclear code — are FORBIDDEN: fix the underlying
+  code or design so it is self-explanatory. Where code you change holds such a comment, remove
+  it and rework the code it excuses.
 
 Rationale: Consistent formatting eliminates review noise. Fatal warnings
 prevent gradual quality erosion; scoping the unavoidable cross-version
@@ -132,4 +137,4 @@ moves unnoticed changes the published artifacts.
   added or materially expanded; PATCH — wording with no change of meaning.
 - A plan's Constitution Check names only the principles the change touches.
 
-**Version**: 2.0.0 | **Ratified**: 2026-06-14 | **Last Amended**: 2026-12-13
+**Version**: 2.1.0 | **Ratified**: 2026-06-14 | **Last Amended**: 2026-12-25

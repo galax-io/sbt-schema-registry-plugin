@@ -62,7 +62,7 @@ The test rules are the constitution's Principle III; this is how each layer runs
 
 **Ask first**, when the task or its spec does not already say so: a new or upgraded dependency, a breaking change of a published API or a serialized format, a change of how a release is built or published, a licence change, a change of the name, type or semantics of a public sbt key. Others depend on these, and a published version cannot be taken back. With no one to answer, leave that part undone and say so in the answer.
 
-**Never:** rename, retype or remove a public sbt key; mock Schema Registry HTTP where a real integration path exists.
+**Never:** rename, retype or remove a public sbt key; mock Schema Registry HTTP where a real integration path exists; write explanatory comments inside function, method, or test bodies (comments are strictly for package/declaration documentation and mandatory tool directives); when changing code that holds such a comment, remove it and rework the code it excuses.
 
 ## Release
 
