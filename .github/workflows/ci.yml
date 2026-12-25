@@ -256,12 +256,15 @@ jobs:
         #   (b) its project/plugins.sbt adds an external sbt plugin other than this one
         #       (e.g. download-success -> sbt-avrohugger 2.17.0) with no sbt-2 build yet.
         # All other fixtures run on both axes.
+        env:
+          MATRIX_SBT: ${{ matrix.sbt }}
+          MATRIX_PROJECT: ${{ matrix.project }}
         run: |
           set -euo pipefail
-          SET_SBT="set scriptedSbt := \"${{ matrix.sbt }}\""
-          case "${{ matrix.sbt }}" in
+          SET_SBT="set scriptedSbt := \"$MATRIX_SBT\""
+          case "$MATRIX_SBT" in
             1.*)
-              sbt "project ${{ matrix.project }}" "$SET_SBT" scripted
+              sbt "project $MATRIX_PROJECT" "$SET_SBT" scripted
               ;;
             *)
               FIXTURES=$(for d in plugin/src/sbt-test/schema-registry/*/; do
@@ -285,7 +288,7 @@ jobs:
                 echo "ERROR: all sbt-2 scripted fixtures were filtered out — gating misconfigured" >&2
                 exit 1
               fi
-              sbt "project ${{ matrix.project }}" "$SET_SBT" "scripted $FIXTURES"
+              sbt "project $MATRIX_PROJECT" "$SET_SBT" "scripted $FIXTURES"
               ;;
           esac
 
