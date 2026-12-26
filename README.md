@@ -62,6 +62,24 @@ Full documentation lives under [docs/](docs/README.md), organized into four sect
 - **[Reference](docs/reference/README.md)** — exact specifications of all sbt keys, Scala domain types, error models, cache manifest format, and dependency coordinates.
 - **[Explanation](docs/explanation/README.md)** — architectural context and design rationale behind the download pipeline, SHA-256 incremental caching, and sbt 1.x/2.x cross-building.
 
+## Contributing
+
+```bash
+sbt +compile +test                                                # unit tests on both axes
+sbt sbtSchemaRegistryPlugin/test                                  # sbt 2 / Scala 3 alone
+sbt sbtSchemaRegistryPlugin2_12/test                              # sbt 1 / Scala 2.12 alone
+sbt it/test it2_12/test                                           # integration on both axes; needs Docker
+sbt sbtSchemaRegistryPlugin2_12/scripted                          # end to end on sbt 1, every fixture
+sbt "sbtSchemaRegistryPlugin/scripted schema-registry/<fixture>"  # end to end on sbt 2, one fixture
+sbt sbtSchemaRegistryPlugin/mimaReportBinaryIssues sbtSchemaRegistryPlugin2_12/mimaReportBinaryIssues
+rc=0; for t in scripts/*_test.sh .githooks/*_test.sh; do bash "$t" || rc=1; done; [ "$rc" = 0 ]   # the shell suites
+scripts/test-sbt-upgrade-parity-scope.sh                          # scope rule of the sbt upgrade parity gate
+```
+
+On sbt 2 skip the fixtures of plugins that exist for sbt 1 alone, such as `download-success`.
+
+Turn the hooks on once per clone: `brew install lefthook sbt shfmt`, then `scripts/install-hooks.sh`. The commit hook runs the jobs of `lefthook.yml`, and CI checks the same.
+
 ## License
 
 [Apache 2.0](LICENSE)
