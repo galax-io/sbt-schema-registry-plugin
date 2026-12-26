@@ -73,6 +73,7 @@ lazy val sbtSchemaRegistryPlugin = (projectMatrix in file("plugin"))
       scalatest    % Test,
       mockitoScala % Test,
     ),
+    libraryDependencies ++= patchedTransitives,
     // sbt 2 adds scala3-library at compile scope, while the sbt 1 launcher published it as provided (the
     // consumer's sbt supplies it). Keep it provided so the _sbt2_3 POM does not change with the launcher.
     libraryDependencies           := libraryDependencies.value.map { m =>
