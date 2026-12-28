@@ -2,6 +2,9 @@ package org.galaxio.avro
 
 import sbt.util.Logger
 
+/** Repeats a registry read that may pass on a later attempt, with a growing pause. A permanent answer of the registry, see
+  * `RegistryFailure`, and any other error is returned at once.
+  */
 final case class RetryPolicy(
     maxRetries: Int = 3,
     initialDelayMs: Long = 100,
@@ -32,7 +35,8 @@ final case class RetryPolicy(
 
   private def isRetryable[A](result: Either[DownloadError, A]): Boolean =
     result match {
-      case Left(_: DownloadError.SchemaFetchFailed) => true
-      case _                                        => false
+      case Left(DownloadError.SchemaFetchFailed(_, error)) => !RegistryFailure.isPermanent(error)
+      case Left(DownloadError.SubjectListFailed(error))    => !RegistryFailure.isPermanent(error)
+      case _                                               => false
     }
 }

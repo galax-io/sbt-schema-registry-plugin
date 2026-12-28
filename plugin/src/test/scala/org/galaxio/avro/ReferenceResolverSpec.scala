@@ -180,4 +180,45 @@ class ReferenceResolverSpec extends AnyFlatSpec with Matchers {
     ReferenceResolver.resolve(List(RegistrySubject.Pinned("A", 2)), stub(g)) shouldBe
       Right(List(pinned("A", 2), pinned("B", 1)))
   }
+
+  it should "read nothing after a failed read" in {
+    val g           = Map(
+      k("A")          -> schema("A", 1, ref("MISSING", 9), ref("C", 1)),
+      k("C", Some(1)) -> schema("C", 1),
+    )
+    val (f, counts) = counting(stub(g))
+    ReferenceResolver.resolve(List(RegistrySubject.Latest("A")), f).isLeft shouldBe true
+
+    counts.toMap shouldBe Map(k("A") -> 1, k("MISSING", Some(9)) -> 1)
+  }
+
+  "resolveByLevel" should "ask for a whole level at once and for each schema once" in {
+    val g      = Map(
+      k("A")          -> schema("A", 1, ref("B", 1), ref("C", 1)),
+      k("B", Some(1)) -> schema("B", 1, ref("D", 1)),
+      k("C", Some(1)) -> schema("C", 1, ref("D", 1)),
+      k("D", Some(1)) -> schema("D", 1, ref("A", 1)),
+    )
+    val levels = mutable.ListBuffer.empty[List[Key]]
+    val out    = ReferenceResolver.resolveByLevel(
+      List(RegistrySubject.Latest("A")),
+      level => {
+        levels += level
+        level.map { case (s, v) => stub(g)(s, v) }
+      },
+    )
+
+    levels.toList shouldBe List(List(k("A")), List(k("B", Some(1)), k("C", Some(1))), List(k("D", Some(1))))
+    out.map(_.map(_.name)) shouldBe Right(List("A", "B", "C", "D"))
+  }
+
+  it should "return the first error of a level in the order of the walk" in {
+    val g   = Map(k("A") -> schema("A", 1, ref("FIRST", 1), ref("SECOND", 1)))
+    val out = ReferenceResolver.resolveByLevel(
+      List(RegistrySubject.Latest("A")),
+      _.map { case (s, v) => stub(g)(s, v) },
+    )
+
+    out.left.map(_.message) shouldBe Left("Failed to fetch schema FIRST: not found: FIRST@Some(1)")
+  }
 }

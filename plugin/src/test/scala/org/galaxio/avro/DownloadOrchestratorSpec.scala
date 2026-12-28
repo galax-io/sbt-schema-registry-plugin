@@ -1,7 +1,8 @@
 package org.galaxio.avro
 
 import com.fasterxml.jackson.databind.ObjectMapper
-import io.confluent.kafka.schemaregistry.client.rest.entities.Schema
+import io.confluent.kafka.schemaregistry.client.rest.entities.{Schema, SchemaReference => ConfluentReference}
+import io.confluent.kafka.schemaregistry.client.rest.exceptions.RestClientException
 import io.confluent.kafka.schemaregistry.client.{SchemaMetadata, SchemaRegistryClient}
 import org.mockito.Mockito.{times, verify, when}
 import org.mockito.MockitoSugar
@@ -13,10 +14,12 @@ import org.scalatest.matchers.should.Matchers
 import sbt.util.{Level, Logger}
 
 import java.io.IOException
+import java.net.ConnectException
 import java.nio.charset.StandardCharsets
 import java.nio.file.attribute.PosixFilePermissions
 import java.nio.file.{Files, Path}
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicInteger
 import scala.collection.mutable.ListBuffer
 import scala.jdk.CollectionConverters._
 
@@ -533,5 +536,109 @@ class DownloadOrchestratorSpec extends AnyFlatSpec with Matchers with MockitoSug
 
     cacheOf(cfg).entry("", "order-value", 3).value.sha256 shouldBe sha256Of(bodyOf("order-value", 3))
     DownloadOrchestrator.run(client, cfg, testLogger).value.skipped shouldBe 1
+  }
+
+  /** Fails the first `failures` calls and answers the later ones with `result`. */
+  private final class Flaky[A](failures: Int, result: A) {
+    private val calls = new AtomicInteger(0)
+    def answer(): A   =
+      if (calls.getAndIncrement() < failures) throw new IOException("hiccup")
+      else result
+  }
+
+  private val oneRetry = 1
+
+  /** A run that expands one pinned subject, whose reference read fails `failures` times first. */
+  private def runWithFlakyReferences(dir: Path, failures: Int): Either[DownloadError, DownloadSummary] = {
+    val client     = registryWith("order-value", 3)
+    val references = new Flaky(failures, metadata(3, bodyOf("order-value", 3)))
+    when(client.getSchemaMetadata("order-value", 3)).thenAnswer((_: InvocationOnMock) => references.answer())
+    val cfg        = config(dir, Seq(RegistrySubject("order-value", 3))).copy(retries = oneRetry, resolveReferences = true)
+    DownloadOrchestrator.runForRegistry(client, cfg, registryA, testLogger)
+  }
+
+  it should "retry a failed read of references as often as configured" in withTempDir { dir =>
+    counts(runWithFlakyReferences(dir, failures = oneRetry).value) shouldBe ((1, 0, 0))
+  }
+
+  it should "fail with the subject whose references could not be read once the retries are used up" in withTempDir { dir =>
+    runWithFlakyReferences(dir, failures = oneRetry + 1).left.value should matchPattern {
+      case DownloadError.SchemaFetchFailed("order-value", _) =>
+    }
+  }
+
+  /** A run whose subjects come from a pattern, while the subject list fails `failures` times first. */
+  private def runWithFlakyList(dir: Path, failures: Int): Either[DownloadError, DownloadSummary] = {
+    val client = mock[SchemaRegistryClient]
+    val list   = new Flaky[java.util.Collection[String]](failures, List("order-value").asJava)
+    when(client.getAllSubjects).thenAnswer((_: InvocationOnMock) => list.answer())
+    when(client.getLatestSchemaMetadata("order-value")).thenReturn(metadata(3, bodyOf("order-value", 3)))
+    val cfg    = config(dir, Nil).copy(patterns = Seq("order-.*"), retries = oneRetry)
+    DownloadOrchestrator.runForRegistry(client, cfg, registryA, testLogger)
+  }
+
+  it should "retry a failed subject list as often as configured" in withTempDir { dir =>
+    counts(runWithFlakyList(dir, failures = oneRetry).value) shouldBe ((1, 0, 0))
+  }
+
+  it should "fail with the list error once the retries are used up" in withTempDir { dir =>
+    runWithFlakyList(dir, failures = oneRetry + 1).left.value shouldBe a[DownloadError.SubjectListFailed]
+  }
+
+  it should "report a permanent answer to the version check without asking for the schema again" in withTempDir { dir =>
+    val client       = registryWith("user-value", 1)
+    val unauthorized = new RestClientException("Unauthorized", 401, 401)
+    val check        = new AtomicInteger(0)
+    when(client.getLatestSchemaMetadata("order-value")).thenAnswer { (_: InvocationOnMock) =>
+      check.incrementAndGet()
+      throw unauthorized
+    }
+    val cfg          = config(dir, Seq(RegistrySubject.latest("order-value"), RegistrySubject("user-value", 1)))
+    val summary      = run(client, cfg.copy(retries = oneRetry), registryA, testLogger)
+
+    summary.failed shouldBe List(
+      RegistrySubject.latest("order-value") -> DownloadError.SchemaFetchFailed("order-value", unauthorized),
+    )
+    summary.succeeded shouldBe 1
+    check.get shouldBe 1
+  }
+
+  /** A registry with `root` and its two references, which counts every read by version. */
+  private def countingRegistry(reads: AtomicInteger): SchemaRegistryClient = {
+    val client     = mock[SchemaRegistryClient]
+    val references = List("left", "right").map(name => new ConfluentReference(name, name, 1)).asJava
+    val none       = Collections.emptyList[ConfluentReference]()
+    List("root" -> references, "left" -> none, "right" -> none).foreach { case (name, declared) =>
+      when(client.getSchemaMetadata(name, 1)).thenAnswer { (_: InvocationOnMock) =>
+        reads.incrementAndGet()
+        new SchemaMetadata(1, 1, "AVRO", declared, bodyOf(name, 1))
+      }
+      when(client.getByVersion(name, 1, false)).thenAnswer { (_: InvocationOnMock) =>
+        reads.incrementAndGet()
+        schemaEntity(name, 1, bodyOf(name, 1))
+      }
+    }
+    client
+  }
+
+  it should "read a schema with two references six times at first and three times when nothing changed" in withTempDir { dir =>
+    val reads  = new AtomicInteger(0)
+    val client = countingRegistry(reads)
+    val cfg    = config(dir, Seq(RegistrySubject("root", 1))).copy(resolveReferences = true, parallelism = 4)
+
+    counts(run(client, cfg, registryA, testLogger)) shouldBe ((3, 0, 0))
+    reads.getAndSet(0) shouldBe 6
+    counts(run(client, cfg, registryA, testLogger)) shouldBe ((0, 3, 0))
+    reads.get shouldBe 3
+  }
+
+  "DownloadOrchestrator.runForBuild" should "report the subject when no registry answers" in withTempDir { dir =>
+    val cfg     = config(dir, Seq(RegistrySubject("order-value", 1)))
+    val auth    = Some(SchemaRegistryAuth.BasicAuth("user", "password"))
+    val summary = DownloadOrchestrator.runForBuild("http://127.0.0.1:1", 10, auth, Map.empty, cfg, testLogger).value
+
+    counts(summary) shouldBe ((0, 0, 1))
+    val cause = summary.failed.head._2.cause.value
+    Iterator.iterate(cause)(_.getCause).takeWhile(_ != null).exists(_.isInstanceOf[ConnectException]) shouldBe true
   }
 }

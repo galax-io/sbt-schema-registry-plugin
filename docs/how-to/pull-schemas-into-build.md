@@ -44,8 +44,16 @@ schemaRegistryTargetFolder := baseDirectory.value / "target" / "schemas"
 
 ```sbt
 schemaRegistryParallelism := 8 // 1..32
-schemaRegistryRetries     := 3 // 0..10
+schemaRegistryRetries     := 5 // 0..10
 ```
+
+- **If the registry runs on several nodes**, list their addresses so that the build goes on when one of them is down:
+
+```sbt
+schemaRegistryUrl := "https://registry-1.example.com:8081,https://registry-2.example.com:8081"
+```
+
+For which failures are retried, see [`schemaRegistryDownload`](../reference/sbt-keys.md#schemaregistrydownload).
 
 ## 3. Hook the download into your build lifecycle
 

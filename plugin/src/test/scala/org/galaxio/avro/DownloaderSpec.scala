@@ -11,6 +11,7 @@ import org.scalatest.matchers.should.Matchers
 import sbt.util.Logger
 
 import java.io.IOException
+import java.net.ConnectException
 import java.nio.file.{Files, Path}
 import java.util.Collections
 
@@ -107,6 +108,23 @@ class DownloaderSpec extends AnyFlatSpec with Matchers with MockitoSugar {
 
     Files.exists(dir.resolve("my.schema-3.avsc")) shouldBe true
   }
+
+  "Downloader.addressesOf" should "split a list of registry addresses and drop spaces and empty parts" in {
+    val spellings = List("http://a", "http://a,http://b", " http://a , http://b ", ",http://a,,http://b,")
+    spellings.map(Downloader.addressesOf) shouldBe List(
+      List("http://a"),
+      List("http://a", "http://b"),
+      List("http://a", "http://b"),
+      List("http://a", "http://b"),
+    )
+  }
+
+  for ((settings, properties) <- List("no settings" -> Map.empty[String, String], "settings" -> Map("max.retries" -> "0")))
+    "Downloader.buildClient" should s"take a list of addresses with $settings" in {
+      val client = Downloader.buildClient(" http://127.0.0.1:1 ,, http://127.0.0.1:2,", properties = properties)
+      try a[ConnectException] should be thrownBy client.getAllSubjects
+      finally client.close()
+    }
 
   "Downloader.buildConfig" should "set BasicAuth credentials" in {
     val config = Downloader.buildConfig(

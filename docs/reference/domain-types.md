@@ -40,7 +40,7 @@ val reg = RegistryRegistration(
   subject = "order-value",
   file = baseDirectory.value / "src/main/avro/Order.avsc",
   schemaType = SchemaType.Avro,
-  references = List(SchemaReference("Customer", "customer-value", 1)),
+  references = List(SchemaReference("com.example.Customer", "customer-value", 1)),
 )
 ```
 
@@ -102,11 +102,11 @@ val reg = RegistryRegistration(
 - **Signature**: `sealed trait DownloadError { def message: String; def cause: Option[Throwable] = None }`
 - **Subtypes**:
   - `InvalidSubjectName(name: String)` — subject contains `/` or `\`
-  - `SchemaFetchFailed(subject: String, error: Throwable)` — registry fetch failure (the only error retried by `RetryPolicy`)
+  - `SchemaFetchFailed(subject: String, error: Throwable)` — registry fetch failure (retried by `RetryPolicy` unless the registry answered with an HTTP 4xx other than 429)
   - `WriteError(path: Path, error: Throwable)` — filesystem directory creation or write failure
   - `UnsupportedSchemaType(schemaType: String, subject: String)` — unknown `schemaType` returned by registry
   - `InvalidPattern(pattern: String, error: Throwable)` — invalid regex in `schemaRegistrySubjectPatterns`
-  - `SubjectListFailed(error: Throwable)` — `getAllSubjects` or parallel metadata fetch failure
+  - `SubjectListFailed(error: Throwable)` — `getAllSubjects` or parallel metadata fetch failure (retried by `schemaRegistryDownload` under the same condition)
   - `SubjectVersionsFetchFailed(subject: String, error: Throwable)` — `getAllVersions` failure for a subject
   - `ManifestParseError(error: Throwable)` — invalid `.schema-versions.json` content
   - `InvalidParallelism(value: Int)` — `schemaRegistryParallelism` outside `1..32`

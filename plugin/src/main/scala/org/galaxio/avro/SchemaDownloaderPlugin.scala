@@ -91,7 +91,6 @@ object SchemaDownloaderPlugin extends AutoPlugin {
       logger.debug(s"schemaRegistryRetries: $retries")
       logger.debug(s"schemaRegistryResolveReferences: ${cfg.resolveReferences}")
 
-      // Fail fast on bad ranges before opening a registry client (shared with the orchestrator).
       DownloadOrchestrator.validate(cfg).foreach(err => sys.error(err.message))
 
       if (subjects.isEmpty && patterns.isEmpty) {
@@ -99,27 +98,26 @@ object SchemaDownloaderPlugin extends AutoPlugin {
           "No schema subjects configured. Set schemaRegistrySubjects or schemaRegistrySubjectPatterns to download schemas.",
         )
       } else {
-        withRegistryClient(
+        DownloadOrchestrator.runForBuild(
           schemaRegistryUrl.value,
           schemaRegistryCacheSize.value,
           schemaRegistryAuth.value,
           schemaRegistryProperties.value,
-        ) { client =>
-          DownloadOrchestrator
-            .runForRegistry(client, cfg, schemaRegistryUrl.value, logger, schemaRegistryProperties.value) match {
-            case Left(err)      =>
-              err.cause.foreach(logger.trace(_))
-              sys.error(err.message)
-            case Right(summary) =>
-              if (summary.failed.nonEmpty) {
-                summary.failed.foreach { case (s, e) =>
-                  logger.error(s"Failed to download schema ${s.name}: ${e.message}")
-                  e.cause.foreach(logger.trace(_))
-                }
-                sys.error(s"Failed to download ${summary.failed.size} schema(s)")
+          cfg,
+          logger,
+        ) match {
+          case Left(err)      =>
+            err.cause.foreach(logger.trace(_))
+            sys.error(err.message)
+          case Right(summary) =>
+            if (summary.failed.nonEmpty) {
+              summary.failed.foreach { case (s, e) =>
+                logger.error(s"Failed to download schema ${s.name}: ${e.message}")
+                e.cause.foreach(logger.trace(_))
               }
-              logger.info(s"${summary.succeeded} downloaded, ${summary.skipped} skipped, ${summary.failed.size} failed")
-          }
+              sys.error(s"Failed to download ${summary.failed.size} schema(s)")
+            }
+            logger.info(s"${summary.succeeded} downloaded, ${summary.skipped} skipped, ${summary.failed.size} failed")
         }
       }
     },

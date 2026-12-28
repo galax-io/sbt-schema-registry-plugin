@@ -1,5 +1,6 @@
 package org.galaxio.avro
 
+import io.confluent.kafka.schemaregistry.client.rest.exceptions.RestClientException
 import org.mockito.MockitoSugar
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
@@ -110,6 +111,45 @@ class RetryPolicySpec extends AnyFlatSpec with Matchers with MockitoSugar {
     )
     result shouldBe Left(fetchFailed)
     calls shouldBe 1
+  }
+
+  private def callsFor(error: DownloadError): Int = {
+    var calls = 0
+    RetryPolicy(maxRetries = 2, initialDelayMs = 1, backoffMultiplier = 1.0)
+      .execute({ calls += 1; Left(error) }, "subject-h", testLogger)
+    calls
+  }
+
+  private def answered(status: Int): RestClientException = new RestClientException("answered", status, status)
+
+  private val onlyOnce  = 1
+  private val withRetry = 3
+
+  for (status <- Seq(400, 401, 403, 404, 409, 422, 428, 430, 499))
+    "RetryPolicy" should s"not retry a schema read answered with $status" in {
+      callsFor(DownloadError.SchemaFetchFailed("s", answered(status))) shouldBe onlyOnce
+    }
+
+  it should "not retry a permanent answer the client wrapped in another exception" in {
+    callsFor(DownloadError.SchemaFetchFailed("s", new RuntimeException(answered(404)))) shouldBe onlyOnce
+  }
+
+  it should "retry a schema read answered with 429" in {
+    callsFor(DownloadError.SchemaFetchFailed("s", answered(429))) shouldBe withRetry
+  }
+
+  it should "retry a schema read answered with a server error" in {
+    Seq(500, 503).map(status => callsFor(DownloadError.SchemaFetchFailed("s", answered(status)))) shouldBe
+      Seq(withRetry, withRetry)
+  }
+
+  it should "retry the subject list after a dropped connection and a 503" in {
+    Seq(new IOException("reset"), answered(503)).map(e => callsFor(DownloadError.SubjectListFailed(e))) shouldBe
+      Seq(withRetry, withRetry)
+  }
+
+  it should "not retry the subject list answered with 401" in {
+    callsFor(DownloadError.SubjectListFailed(answered(401))) shouldBe onlyOnce
   }
 
   "RetryPolicy.delayMs" should "grow exponentially with the backoff multiplier" in {

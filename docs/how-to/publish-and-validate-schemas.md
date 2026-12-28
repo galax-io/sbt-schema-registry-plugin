@@ -48,12 +48,15 @@ schemaRegistryRegistrations := Seq(
   RegistryRegistration(
     subject = "order-value",
     file = baseDirectory.value / "src/main/avro/Order.avsc",
-    references = List(SchemaReference("Base", "base-value", 1)),
+    references = List(SchemaReference("com.example.Base", "base-value", 1)),
   ),
 )
 ```
 
-For Protobuf, `name` in `SchemaReference` must match the `import "..."` path; for JSON Schema, it must match the `$ref` string.
+For Avro, `name` in `SchemaReference` is the full name of the type; for Protobuf, it must match the `import "..."` path; for JSON Schema, it must match the `$ref` string.
+
+- **If the base schema has references of its own**, list only the direct ones on each Avro registration; the plugin finds the rest in the registry.
+- **If the task reports `cannot read referenced schema <subject> version <version>`**, check that this version is registered and that its registration comes before the dependent one.
 
 ## 3. Gate CI with a compatibility check
 
