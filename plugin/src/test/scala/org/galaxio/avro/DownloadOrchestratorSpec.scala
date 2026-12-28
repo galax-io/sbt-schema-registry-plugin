@@ -14,6 +14,7 @@ import org.scalatest.matchers.should.Matchers
 import sbt.util.{Level, Logger}
 
 import java.io.IOException
+import java.net.ConnectException
 import java.nio.charset.StandardCharsets
 import java.nio.file.attribute.PosixFilePermissions
 import java.nio.file.{Files, Path}
@@ -633,5 +634,15 @@ class DownloadOrchestratorSpec extends AnyFlatSpec with Matchers with MockitoSug
     reads.getAndSet(0) shouldBe 6
     counts(run(client, cfg, registryA, testLogger)) shouldBe ((0, 3, 0))
     reads.get shouldBe 3
+  }
+
+  "DownloadOrchestrator.runForBuild" should "report the subject when no registry answers" in withTempDir { dir =>
+    val cfg     = config(dir, Seq(RegistrySubject("order-value", 1)))
+    val auth    = Some(SchemaRegistryAuth.BasicAuth("user", "password"))
+    val summary = DownloadOrchestrator.runForBuild("http://127.0.0.1:1", 10, auth, Map.empty, cfg, testLogger).value
+
+    counts(summary) shouldBe ((0, 0, 1))
+    val cause = summary.failed.head._2.cause.value
+    Iterator.iterate(cause)(_.getCause).takeWhile(_ != null).exists(_.isInstanceOf[ConnectException]) shouldBe true
   }
 }

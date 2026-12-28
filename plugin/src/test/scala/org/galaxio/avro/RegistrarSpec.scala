@@ -2,7 +2,10 @@ package org.galaxio.avro
 
 import io.confluent.kafka.schemaregistry.ParsedSchema
 import io.confluent.kafka.schemaregistry.client.SchemaRegistryClient
-import org.mockito.ArgumentMatchers.{any, eq => eqTo}
+import io.confluent.kafka.schemaregistry.client.rest.entities.{Schema, SchemaReference => ConfluentReference}
+import org.apache.avro.{Schema => AvroRecord}
+import org.mockito.ArgumentCaptor
+import org.mockito.ArgumentMatchers.{any, anyBoolean, eq => eqTo}
 import org.mockito.Mockito.{verify, verifyNoMoreInteractions, when}
 import org.mockito.MockitoSugar
 import org.scalatest.EitherValues._
@@ -10,6 +13,7 @@ import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
 import java.io.File
+import scala.jdk.CollectionConverters._
 
 class RegistrarSpec extends AnyFlatSpec with Matchers with MockitoSugar {
 
@@ -188,5 +192,51 @@ class RegistrarSpec extends AnyFlatSpec with Matchers with MockitoSugar {
     Registrar.registerAll(client, registrations) shouldBe List(Right(RegisteredSchema("loose", 7)))
     verify(client).register(eqTo("loose"), any[ParsedSchema]())
     verifyNoMoreInteractions(client)
+  }
+
+  private def recordWith(name: String, field: String): String =
+    s"""{"type":"record","name":"$name","namespace":"org.galaxio","fields":[$field]}"""
+
+  private def nested(typeName: String): String = s"""{"name":"nested","type":"org.galaxio.$typeName"}"""
+
+  private def stored(subject: String, body: String, references: ConfluentReference*): Schema =
+    new Schema(subject, 1, 1, "AVRO", references.asJava, body)
+
+  it should "register an Avro schema with the types of its direct and indirect references" in {
+    val client     = mock[SchemaRegistryClient]
+    val registered = ArgumentCaptor.forClass(classOf[ParsedSchema])
+    val leaf       = stored("leaf", recordWith("Leaf", """{"name":"id","type":"long"}"""))
+    val middle     =
+      stored("middle", recordWith("Middle", nested("Leaf")), new ConfluentReference("org.galaxio.Leaf", "leaf", 1))
+    when(client.getByVersion(eqTo("leaf"), eqTo(1), anyBoolean())).thenReturn(leaf)
+    when(client.getByVersion(eqTo("middle"), eqTo(1), anyBoolean())).thenReturn(middle)
+    when(client.register(eqTo("top"), any[ParsedSchema]())).thenReturn(5)
+
+    val top = RegistryRegistration(
+      "top",
+      tempFileWith(recordWith("Top", nested("Middle"))),
+      SchemaType.Avro,
+      List(SchemaReference("org.galaxio.Middle", "middle", 1)),
+    )
+
+    Registrar.registerAll(client, List(top)) shouldBe List(Right(RegisteredSchema("top", 5)))
+    verify(client).register(eqTo("top"), registered.capture())
+    registered.getValue.references.asScala.map(_.getSubject).toList shouldBe List("middle")
+    registered.getValue.rawSchema.asInstanceOf[AvroRecord].getField("nested").schema.getFullName shouldBe "org.galaxio.Middle"
+  }
+
+  it should "name the referenced schema it cannot read" in {
+    val client = mock[SchemaRegistryClient]
+    when(client.getByVersion(eqTo("gone"), eqTo(3), anyBoolean())).thenThrow(new RuntimeException("Subject not found"))
+
+    val top = RegistryRegistration(
+      "top",
+      tempFileWith(recordWith("Top", nested("Gone"))),
+      SchemaType.Avro,
+      List(SchemaReference("org.galaxio.Gone", "gone", 3)),
+    )
+
+    Registrar.registerAll(client, List(top)).head.left.value.message shouldBe
+      "Failed to register top: cannot read referenced schema gone version 3: Subject not found"
   }
 }
