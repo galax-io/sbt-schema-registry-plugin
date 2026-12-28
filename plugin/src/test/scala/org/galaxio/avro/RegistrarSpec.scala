@@ -3,7 +3,7 @@ package org.galaxio.avro
 import io.confluent.kafka.schemaregistry.ParsedSchema
 import io.confluent.kafka.schemaregistry.client.SchemaRegistryClient
 import org.mockito.ArgumentMatchers.{any, eq => eqTo}
-import org.mockito.Mockito.when
+import org.mockito.Mockito.{verify, verifyNoMoreInteractions, when}
 import org.mockito.MockitoSugar
 import org.scalatest.EitherValues._
 import org.scalatest.flatspec.AnyFlatSpec
@@ -175,5 +175,18 @@ class RegistrarSpec extends AnyFlatSpec with Matchers with MockitoSugar {
     val results = Registrar.registerAll(client, regs)
     results should have size 1
     results.head shouldBe Right(RegisteredSchema("ref-sub", 1))
+  }
+
+  it should "not read a reference that an Avro schema declares but does not need" in {
+    val client        = mock[SchemaRegistryClient]
+    val looseDefault  = """{"type":"record","name":"Loose","fields":[{"name":"n","type":"int","default":"none"}]}"""
+    val registrations = List(
+      RegistryRegistration("loose", tempFileWith(looseDefault), SchemaType.Avro, List(SchemaReference("Base", "base", 1))),
+    )
+    when(client.register(eqTo("loose"), any[ParsedSchema]())).thenReturn(7)
+
+    Registrar.registerAll(client, registrations) shouldBe List(Right(RegisteredSchema("loose", 7)))
+    verify(client).register(eqTo("loose"), any[ParsedSchema]())
+    verifyNoMoreInteractions(client)
   }
 }

@@ -5,16 +5,19 @@ import sbt.util.Logger
 
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
-import java.util.{Collections, HashMap => JHashMap}
+import java.util.{HashMap => JHashMap}
 import scala.jdk.CollectionConverters._
 import scala.util.Try
 
 final class Downloader private[avro] (
-    private[avro] val client: SchemaRegistryClient,
+    clients: RegistryClients,
     schemaOutputDir: Path,
     logger: Logger,
     closeAction: () => Unit = () => (),
 ) extends AutoCloseable {
+
+  private[avro] def this(client: SchemaRegistryClient, schemaOutputDir: Path, logger: Logger) =
+    this(RegistryClients.single(client), schemaOutputDir, logger)
 
   override def close(): Unit =
     Try(closeAction()).failed.foreach(e => logger.warn(s"Failed to close schema registry client: ${e.getMessage}"))
@@ -40,10 +43,10 @@ final class Downloader private[avro] (
       raw <- Try {
                subject match {
                  case RegistrySubject.Pinned(name, version) =>
-                   val s = client.getByVersion(name, version, false)
+                   val s = clients.pinned(_.getByVersion(name, version, false))
                    (s.getVersion: Int, s.getSchema, s.getSchemaType)
                  case RegistrySubject.Latest(name)          =>
-                   val meta = client.getLatestSchemaMetadata(name)
+                   val meta = clients.latest(name)
                    (meta.getVersion: Int, meta.getSchema, meta.getSchemaType)
                }
              }.toEither.left.map(DownloadError.SchemaFetchFailed(subject.name, _))
@@ -92,11 +95,16 @@ object Downloader {
   private[avro] def referenceFetch(
       client: SchemaRegistryClient,
   ): (String, Option[Int]) => Either[DownloadError, ResolvedSchema] =
+    referenceFetch(RegistryClients.single(client))
+
+  private[avro] def referenceFetch(
+      clients: RegistryClients,
+  ): (String, Option[Int]) => Either[DownloadError, ResolvedSchema] =
     (subject, version) =>
       Try {
         val meta = version match {
-          case Some(v) => client.getSchemaMetadata(subject, v)
-          case None    => client.getLatestSchemaMetadata(subject)
+          case Some(v) => clients.pinned(_.getSchemaMetadata(subject, v))
+          case None    => clients.latest(subject)
         }
         val refs = Option(meta.getReferences)
           .map(_.asScala.toList)
@@ -118,21 +126,25 @@ object Downloader {
     properties ++ authEntries
   }
 
+  /** The registry addresses in a comma-separated setting, without the spaces around them and without empty parts. */
+  private[avro] def addressesOf(registryUrl: String): List[String] =
+    registryUrl.split(',').map(_.trim).filter(_.nonEmpty).toList
+
+  /** A client for one address or a comma-separated list, which the client tries in turn when an address does not answer.
+    *
+    * Without settings the client is built from text, not from a list and an empty configuration: only a client that got a
+    * configuration repeats failed requests by itself, and tasks without settings have never had that.
+    */
   private[avro] def buildClient(
       rootUrl: String,
       cacheSize: Int = defaultCacheSize,
       auth: Option[SchemaRegistryAuth] = None,
       properties: Map[String, String] = Map.empty,
   ): CachedSchemaRegistryClient = {
-    val config     = buildConfig(auth, properties)
-    val javaConfig = {
-      val m = new JHashMap[String, Any]()
-      config.foreach { case (k, v) => m.put(k, v) }
-      m
-    }
-
-    if (javaConfig.isEmpty) new CachedSchemaRegistryClient(rootUrl, cacheSize)
-    else new CachedSchemaRegistryClient(Collections.singletonList(rootUrl), cacheSize, javaConfig)
+    val addresses = addressesOf(rootUrl)
+    val config    = buildConfig(auth, properties)
+    if (config.isEmpty) new CachedSchemaRegistryClient(addresses.mkString(","), cacheSize)
+    else new CachedSchemaRegistryClient(addresses.asJava, cacheSize, new JHashMap[String, Any](config.asJava))
   }
 
   private[avro] def withExternalClient(
@@ -141,6 +153,9 @@ object Downloader {
       logger: Logger,
   ): Downloader =
     new Downloader(client, schemaOutputDir, logger)
+
+  private[avro] def withClients(clients: RegistryClients, schemaOutputDir: Path, logger: Logger): Downloader =
+    new Downloader(clients, schemaOutputDir, logger)
 
   def apply(
       rootUrl: String,
@@ -151,6 +166,6 @@ object Downloader {
       properties: Map[String, String] = Map.empty,
   ): Downloader = {
     val client = buildClient(rootUrl, cacheSize, auth, properties)
-    new Downloader(client, schemaOutputDir, logger, () => client.close())
+    new Downloader(RegistryClients.single(client), schemaOutputDir, logger, () => client.close())
   }
 }

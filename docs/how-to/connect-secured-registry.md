@@ -52,6 +52,15 @@ schemaRegistryProperties ++= Map(
 
 When `"bearer.auth.logical.cluster"` is set, the incremental download cache keeps separate entries per logical cluster even when `schemaRegistryUrl` shares the same endpoint host.
 
+## 4. Leave retries to one side
+
+`schemaRegistryDownload` retries by itself, so leave `max.retries` out of `schemaRegistryProperties`. If you do set it, lower `schemaRegistryRetries` too: the two numbers multiply.
+
+```sbt
+schemaRegistryProperties += "max.retries" -> "2"
+schemaRegistryRetries    := 0
+```
+
 ## Troubleshooting connection failures
 
 - **HTTP 401 (`Unauthorized`):**

@@ -1,2 +1,2 @@
-# Register a base schema and a dependent schema with references.
+# Register a base schema and a dependent schema that uses its type.
 > Compile / schemaRegistryRegister

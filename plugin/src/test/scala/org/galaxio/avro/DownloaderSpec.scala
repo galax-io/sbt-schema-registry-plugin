@@ -108,6 +108,16 @@ class DownloaderSpec extends AnyFlatSpec with Matchers with MockitoSugar {
     Files.exists(dir.resolve("my.schema-3.avsc")) shouldBe true
   }
 
+  "Downloader.addressesOf" should "split a list of registry addresses and drop spaces and empty parts" in {
+    val spellings = List("http://a", "http://a,http://b", " http://a , http://b ", ",http://a,,http://b,")
+    spellings.map(Downloader.addressesOf) shouldBe List(
+      List("http://a"),
+      List("http://a", "http://b"),
+      List("http://a", "http://b"),
+      List("http://a", "http://b"),
+    )
+  }
+
   "Downloader.buildConfig" should "set BasicAuth credentials" in {
     val config = Downloader.buildConfig(
       Some(SchemaRegistryAuth.BasicAuth("alice", "s3cret")),

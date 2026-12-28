@@ -223,6 +223,32 @@ class BasicAuthIntegrationSpec extends AnyFlatSpec with Matchers with BeforeAndA
     }
   }
 
+  "A list of addresses with BasicAuth" should "work in every task when the first address does not answer" in withTempDir { dir =>
+    val auth      = Some(SchemaRegistryAuth.BasicAuth(validUser, validPassword))
+    val addresses = s"http://127.0.0.1:1,$registryUrl"
+    val cfg       = DownloadConfig(
+      subjects = Seq(RegistrySubject(seededSubject, 1)),
+      patterns = Nil,
+      incremental = true,
+      parallelism = 4,
+      retries = 0,
+      resolveReferences = true,
+      targetFolder = dir.resolve("avro"),
+      manifestFile = dir.resolve(".schema-versions.json"),
+    )
+    DownloadOrchestrator.runForBuild(addresses, 100, auth, Map.empty, cfg, silentLogger) shouldBe
+      Right(DownloadSummary(1, 0, Nil))
+
+    val file   = Files.write(dir.resolve("Protected.avsc"), seededSchemaJson.getBytes(StandardCharsets.UTF_8)).toFile
+    val client = Downloader.buildClient(addresses, auth = auth)
+    try {
+      Registrar.registerAll(client, List(RegistryRegistration("it-basic-auth-list", file))).head.isRight shouldBe true
+      CompatibilityChecker.checkOne(client, RegistryRegistration(seededSubject, file)) shouldBe
+        CompatibilityResult.Compatible(seededSubject)
+      SubjectExplorer.listAll(client, Some(seededSubject)).map(_.size) shouldBe Right(1)
+    } finally client.close()
+  }
+
   "Downloader with BasicAuth (HTTP wire check)" should "send exact Authorization header for an empty password and reject missing, wrong, or masked credentials" in withTempDir {
     dir =>
       val subject    = "wire-empty-pw"

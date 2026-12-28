@@ -126,4 +126,29 @@ class CompatibilityCheckerIntegrationSpec extends AnyFlatSpec with Matchers with
     report.incompatible.head.messages should not be empty
     report.isSuccess shouldBe false
   }
+
+  private def checkDependent(schemaType: SchemaType, base: (String, String), dependent: String): CompatibilityResult = {
+    val (name, body) = base
+    val baseSubject  = s"compat-ref-base-$schemaType"
+    val subject      = s"compat-ref-dependent-$schemaType"
+    val dependentReg =
+      RegistryRegistration(subject, tempSchemaFile(dependent), schemaType, List(SchemaReference(name, baseSubject, 1)))
+    Registrar
+      .registerAll(registryClient, List(RegistryRegistration(baseSubject, tempSchemaFile(body), schemaType), dependentReg))
+      .forall(_.isRight) shouldBe true
+    CompatibilityChecker.checkOne(registryClient, dependentReg)
+  }
+
+  it should "check a Protobuf schema that uses a message from a referenced one" in {
+    val base      = """syntax = "proto3"; message CompatBase { string id = 1; }"""
+    val dependent =
+      """syntax = "proto3"; import "CompatBase.proto"; message CompatDependent { CompatBase base = 1; }"""
+    checkDependent(SchemaType.Protobuf, "CompatBase.proto" -> base, dependent) shouldBe a[CompatibilityResult.Compatible]
+  }
+
+  it should "check a JSON Schema that refers to another one" in {
+    val base      = """{"type":"object","properties":{"id":{"type":"integer"}}}"""
+    val dependent = """{"type":"object","properties":{"base":{"$ref":"compat-base.json"}}}"""
+    checkDependent(SchemaType.Json, "compat-base.json" -> base, dependent) shouldBe a[CompatibilityResult.Compatible]
+  }
 }

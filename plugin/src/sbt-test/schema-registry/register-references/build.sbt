@@ -9,7 +9,7 @@ lazy val root = (project in file("."))
       RegistryRegistration(
         "it.e2e.Dependent",
         baseDirectory.value / "src/main/avro/Dependent.avsc",
-        references = List(SchemaReference("Base", "it.e2e.Base", 1)),
+        references = List(SchemaReference("it.e2e.Base", "it.e2e.Base", 1)),
       ),
     ),
   )

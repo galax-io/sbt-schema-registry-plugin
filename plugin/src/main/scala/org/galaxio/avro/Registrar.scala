@@ -1,9 +1,9 @@
 package org.galaxio.avro
 
-import io.confluent.kafka.schemaregistry.ParsedSchema
 import io.confluent.kafka.schemaregistry.avro.AvroSchema
-import io.confluent.kafka.schemaregistry.client.SchemaRegistryClient
+import io.confluent.kafka.schemaregistry.client.{SchemaRegistryClient, SchemaVersionFetcher}
 import io.confluent.kafka.schemaregistry.client.rest.{entities => confluent}
+import io.confluent.kafka.schemaregistry.{AbstractSchemaProvider, ParsedSchema}
 
 import java.nio.file.Files
 import java.util.{Collections, ArrayList => JArrayList}
@@ -42,6 +42,49 @@ object Registrar {
       case SchemaType.Json     =>
         loadSchema(subject, "io.confluent.kafka.schemaregistry.json.JsonSchema", content, cRefs, "kafka-json-schema-provider")
     }
+  }
+
+  /** Parses the schema of a registration. An Avro schema that uses a type from another schema cannot be parsed alone: then the
+    * schemas it refers to, directly and through each other, are read from the registry and the schema is parsed with them.
+    * Schemas that parse without them cost no request.
+    */
+  private[avro] def parse(
+      client: SchemaRegistryClient,
+      registration: RegistryRegistration,
+      content: String,
+  ): Either[RegistryError, ParsedSchema] =
+    buildParsedSchema(registration.subject, content, registration.schemaType, registration.references) match {
+      case Left(_) if registration.schemaType == SchemaType.Avro && registration.references.nonEmpty =>
+        parseWithReferences(client, registration, content)
+      case parsed                                                                                    => parsed
+    }
+
+  private def parseWithReferences(
+      client: SchemaRegistryClient,
+      registration: RegistryRegistration,
+      content: String,
+  ): Either[RegistryError, ParsedSchema] =
+    Try {
+      val references = toConfluentRefs(registration.references)
+      val bodies     =
+        AbstractSchemaProvider.resolveReferences(new ReferencedSchemas(client), registration.subject, references, false, false)
+      new AvroSchema(content, references, bodies, null): ParsedSchema
+    }.toEither.left.map(RegistryError.RegistrationFailed(registration.subject, _))
+
+  /** Reads referenced schemas for Confluent's resolver and says which one could not be read. */
+  private final class ReferencedSchemas(client: SchemaRegistryClient) extends SchemaVersionFetcher {
+
+    override def tenant(): String = client.tenant()
+
+    override def getByVersion(subject: String, version: Int, lookupDeletedSchema: Boolean): confluent.Schema =
+      Try(client.getByVersion(subject, version, lookupDeletedSchema)).fold(
+        error =>
+          throw new IllegalStateException(
+            s"cannot read referenced schema $subject version $version: ${error.getMessage}",
+            error,
+          ),
+        identity,
+      )
   }
 
   private def toConfluentRefs(
@@ -100,7 +143,7 @@ object Registrar {
     registrations.map { reg =>
       for {
         content  <- readSchemaFile(reg)
-        parsed   <- buildParsedSchema(reg.subject, content, reg.schemaType, reg.references)
+        parsed   <- parse(client, reg, content)
         schemaId <- Try(client.register(reg.subject, parsed)).toEither.left
                       .map(RegistryError.RegistrationFailed(reg.subject, _))
       } yield RegisteredSchema(reg.subject, schemaId)
