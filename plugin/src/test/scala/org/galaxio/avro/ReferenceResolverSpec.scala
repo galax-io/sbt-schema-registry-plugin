@@ -192,8 +192,6 @@ class ReferenceResolverSpec extends AnyFlatSpec with Matchers {
     counts.toMap shouldBe Map(k("A") -> 1, k("MISSING", Some(9)) -> 1)
   }
 
-  // --- a level of the graph at a time ---
-
   "resolveByLevel" should "ask for a whole level at once and for each schema once" in {
     val g      = Map(
       k("A")          -> schema("A", 1, ref("B", 1), ref("C", 1)),

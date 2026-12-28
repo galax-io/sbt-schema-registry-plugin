@@ -1,7 +1,5 @@
-# The first address does not answer: with client properties set, the second one must still be used.
 > Compile / schemaRegistryDownload
 $ exists src/main/avro/it.e2e.Order-1.avsc
-# The properties reach the client: a value it cannot read fails the download.
 > set schemaRegistryProperties := Map("max.retries" -> "not-a-number")
 $ delete src/main/avro/it.e2e.Order-1.avsc
 -> Compile / schemaRegistryDownload

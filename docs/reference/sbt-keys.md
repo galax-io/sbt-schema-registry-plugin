@@ -195,7 +195,7 @@ schemaRegistryAuth := Some(SchemaRegistryAuth.BasicAuth("user", "password"))
 
 - **Signature**: `settingKey[Map[String, String]]`
 - **Default**: `Map.empty`
-- **Limits**: Passed to `CachedSchemaRegistryClient`. If `"bearer.auth.logical.cluster"` is present and non-empty, its value is included in the incremental cache registry key. `schemaRegistryDownload` sets the client's `max.retries` to `0` unless this map contains `max.retries`; a value given here adds the client's own retries to every attempt counted by `schemaRegistryRetries`.
+- **Limits**: Passed to `CachedSchemaRegistryClient`. If `"bearer.auth.logical.cluster"` is present and non-empty, its value is included in the incremental cache registry key. When this map or `schemaRegistryAuth` is set, `schemaRegistryDownload` passes `max.retries` `0` to the client unless this map contains `max.retries`; a value given here adds the client's own retries to every attempt counted by `schemaRegistryRetries`.
 - **Example**:
 
 ```sbt

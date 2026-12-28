@@ -1,26 +1,31 @@
 package org.galaxio.avro
 
-import com.sun.net.httpserver.{HttpExchange, HttpHandler, HttpServer}
+import com.sun.net.httpserver.{HttpExchange, HttpHandler, HttpServer, HttpsConfigurator, HttpsParameters, HttpsServer}
 
 import java.net.http.{HttpClient, HttpRequest, HttpResponse}
 import java.net.{InetSocketAddress, URI}
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger}
 import java.util.concurrent.{ConcurrentLinkedQueue, CountDownLatch, Executors, TimeUnit}
+import javax.net.ssl.SSLContext
 import scala.jdk.CollectionConverters._
 
 /** An HTTP proxy in front of a real Schema Registry. It forwards every request, counts the requests, answers chosen ones with a
-  * fault instead, and can hold requests until a given number of them is in flight.
+  * fault instead, can hold requests until a given number of them is in flight, and can be reached over TLS.
   */
-final class RegistryProxy private (target: String, faults: List[RegistryProxy.Fault], gate: Option[RegistryProxy.Gate])
-    extends AutoCloseable {
+final class RegistryProxy private (
+    target: String,
+    faults: List[RegistryProxy.Fault],
+    gate: Option[RegistryProxy.Gate],
+    tls: Option[RegistryProxy.Tls],
+) extends AutoCloseable {
 
   private val workers  = Executors.newFixedThreadPool(RegistryProxy.Workers)
   private val seen     = new ConcurrentLinkedQueue[String]()
   private val inFlight = new AtomicInteger(0)
   private val highest  = new AtomicInteger(0)
   private val forward  = HttpClient.newHttpClient()
-  private val server   = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0)
+  private val server   = tls.fold(HttpServer.create(RegistryProxy.anyPort, 0))(_.server(RegistryProxy.anyPort))
 
   server.setExecutor(workers)
   server.createContext(
@@ -40,7 +45,8 @@ final class RegistryProxy private (target: String, faults: List[RegistryProxy.Fa
   server.start()
 
   /** Address of the proxy, to be used in place of the registry's. */
-  val url: String = s"http://127.0.0.1:${server.getAddress.getPort}"
+  val url: String =
+    if (tls.isDefined) s"https://localhost:${server.getAddress.getPort}" else s"http://127.0.0.1:${server.getAddress.getPort}"
 
   /** Paths of the requests received so far, without their query strings. */
   def requests: List[String] = seen.asScala.toList
@@ -140,10 +146,32 @@ object RegistryProxy {
     private val SettleMillis   = 200L
   }
 
-  def apply(target: String, faults: Fault*): RegistryProxy = new RegistryProxy(target, faults.toList, None)
+  /** How the proxy is reached over TLS: its certificate and whether a client has to show one too. */
+  final class Tls private[RegistryProxy] (context: SSLContext, clientCertificate: Boolean) {
+
+    private[RegistryProxy] def server(address: InetSocketAddress): HttpServer = {
+      val https = HttpsServer.create(address, 0)
+      https.setHttpsConfigurator(new HttpsConfigurator(context) {
+        override def configure(parameters: HttpsParameters): Unit = {
+          val accepted = context.getDefaultSSLParameters
+          accepted.setNeedClientAuth(clientCertificate)
+          parameters.setSSLParameters(accepted)
+        }
+      })
+      https
+    }
+  }
+
+  def apply(target: String, faults: Fault*): RegistryProxy = new RegistryProxy(target, faults.toList, None, None)
+
+  /** A proxy at `https://localhost` that shows the certificate of `context`. */
+  def https(target: String, context: SSLContext, clientCertificate: Boolean = false): RegistryProxy =
+    new RegistryProxy(target, Nil, None, Some(new Tls(context, clientCertificate)))
 
   def gated(target: String, size: Int)(matches: String => Boolean): RegistryProxy =
-    new RegistryProxy(target, Nil, Some(new Gate(size, matches)))
+    new RegistryProxy(target, Nil, Some(new Gate(size, matches)), None)
+
+  private def anyPort: InetSocketAddress = new InetSocketAddress("127.0.0.1", 0)
 
   private def errorBody(status: Int): Array[Byte] =
     s"""{"error_code":$status,"message":"injected $status"}""".getBytes(StandardCharsets.UTF_8)

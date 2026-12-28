@@ -538,8 +538,6 @@ class DownloadOrchestratorSpec extends AnyFlatSpec with Matchers with MockitoSug
     DownloadOrchestrator.run(client, cfg, testLogger).value.skipped shouldBe 1
   }
 
-  // --- transient and permanent registry failures ---
-
   /** Fails the first `failures` calls and answers the later ones with `result`. */
   private final class Flaky[A](failures: Int, result: A) {
     private val calls = new AtomicInteger(0)
@@ -604,8 +602,6 @@ class DownloadOrchestratorSpec extends AnyFlatSpec with Matchers with MockitoSug
     summary.succeeded shouldBe 1
     check.get shouldBe 1
   }
-
-  // --- number of reads ---
 
   /** A registry with `root` and its two references, which counts every read by version. */
   private def countingRegistry(reads: AtomicInteger): SchemaRegistryClient = {

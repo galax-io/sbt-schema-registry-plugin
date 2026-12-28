@@ -34,12 +34,17 @@ final case class DownloadSummary(
   */
 object DownloadOrchestrator {
 
-  /** Confluent's client repeats failed requests by itself once it gets any setting, and its repeats would multiply ours. */
-  private val withoutClientRetries = Map("max.retries" -> "0")
+  /** The client properties of a download run. Confluent's client repeats failed requests by itself once it gets any setting,
+    * and its repeats would multiply ours, so they are turned off unless the build sets `max.retries`. A client without settings
+    * does not repeat and must stay without them: any setting makes it use a TLS context of its own instead of the JVM's.
+    */
+  private def withoutClientRetries(auth: Option[SchemaRegistryAuth], properties: Map[String, String]): Map[String, String] =
+    if (auth.isEmpty && properties.isEmpty) properties
+    else Map("max.retries" -> "0") ++ properties
 
   /** The whole `schemaRegistryDownload` run: opens the registry connection from the build's settings, downloads and closes it.
     * The task and the integration tests share it, so the tests see the client settings a build gets. The client's own retries
-    * are off unless `properties` sets `max.retries`.
+    * are off unless `properties` sets `max.retries`, and a build without auth and properties keeps the JVM's TLS settings.
     */
   private[avro] def runForBuild(
       registryUrl: String,
@@ -49,7 +54,7 @@ object DownloadOrchestrator {
       cfg: DownloadConfig,
       logger: Logger,
   ): Either[DownloadError, DownloadSummary] = {
-    def connect() = Downloader.buildClient(registryUrl, cacheSize, auth, withoutClientRetries ++ properties)
+    def connect() = Downloader.buildClient(registryUrl, cacheSize, auth, withoutClientRetries(auth, properties))
 
     Using.resource(connect()) { primary =>
       Using.resource(RegistryClients.growing(primary)(() => connect())) { clients =>

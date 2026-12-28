@@ -38,7 +38,7 @@ The format-2 `.schema-versions.json` manifest resolves these issues by keying en
 
 Confluent's client reads a schema by version number under a lock of its own. With one client, eight parallel reads would wait for each other, and `schemaRegistryParallelism` would change nothing but the number of waiting threads. The plugin therefore gives each simultaneous read by version its own client and reuses the clients that are free.
 
-The latest version of a subject is different: that read takes no lock, and the client remembers the answer. The plugin asks for it through one shared client, so the whole run sees the same latest version even if someone registers a new one in the middle of it.
+The latest version of a subject is different: that read takes no lock, and the client remembers the answer for a minute. The plugin asks for it through one shared client, so reads that follow each other closely get the same answer and the registry is usually asked once per subject. When references are resolved, the walk also replaces every `Latest` with the version it found, and the later stages use that number.
 
 The reference walk goes level by level for a similar reason. The schemas of one level are known in advance and can be read together, while the next level is unknown until they arrive. A long chain of references gains little from parallelism; a wide set of schemas gains a lot.
 

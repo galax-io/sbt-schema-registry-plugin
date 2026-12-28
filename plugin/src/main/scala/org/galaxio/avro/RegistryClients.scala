@@ -12,8 +12,8 @@ import scala.util.Try
   * by version that happen at the same time therefore get a client each; a client is created only when none is idle, so there
   * are never more of them than simultaneous reads.
   *
-  * The latest version of a subject is always read through the `primary` client. That read takes no lock, and the client keeps
-  * the answer, so a run sees one latest version per subject and asks for it once.
+  * The latest version of a subject is always read through the `primary` client. That read takes no lock, and the client
+  * remembers the answer for a while, so reads that follow each other closely agree and the registry is asked once.
   */
 private[avro] final class RegistryClients private (
     val primary: SchemaRegistryClient,
