@@ -15,6 +15,7 @@ object Scenario {
   val prefix: String = UUID.randomUUID().toString.take(8)
 
   lazy val proxy: RegistryProxy = new RegistryProxy(registry)
+  lazy val spare: RegistryProxy = new RegistryProxy(registry)
 
   def subject(name: String): String = s"$prefix-$name"
 

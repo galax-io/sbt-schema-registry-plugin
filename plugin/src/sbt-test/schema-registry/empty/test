@@ -1,5 +1,6 @@
 > schemaRegistryDownload
 > nothing
+> warned
 # the keys of 1.x are gone
 -> show schemaRegistryUrl
 -> show schemaRegistrySubjectPatterns

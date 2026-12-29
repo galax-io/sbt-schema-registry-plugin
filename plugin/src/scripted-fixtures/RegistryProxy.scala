@@ -26,6 +26,9 @@ final class RegistryProxy(target: String, tls: Option[SSLContext] = None) {
   }
   private val secret  = new AtomicReference(Option.empty[String])
   private val silent  = new CountDownLatch(1)
+  private val running = new AtomicInteger
+  private val highest = new AtomicInteger
+  private val pause   = new AtomicInteger
   private val server  = tls.fold(HttpServer.create(loopback, 0)) { context =>
     val https = HttpsServer.create(loopback, 0)
     https.setHttpsConfigurator(new HttpsConfigurator(context))
@@ -48,7 +51,16 @@ final class RegistryProxy(target: String, tls: Option[SSLContext] = None) {
   /** The paths of the requests received since the last `reset`, without their query strings. */
   def requests: Seq[String] = seen.asScala.toSeq
 
-  def reset(): Unit = seen.clear()
+  def reset(): Unit = {
+    seen.clear()
+    highest.set(0)
+  }
+
+  /** The most requests that were being answered at once since the last `reset`. */
+  def mostAtOnce: Int = highest.get
+
+  /** Holds every request for this long before it is answered, so that requests made together meet. */
+  def delay(millis: Int): Unit = pause.set(millis)
 
   /** Answers the next `times` requests whose path matches with `status`. */
   def fail(path: String, status: Int, times: Int = Int.MaxValue): Unit =
@@ -68,6 +80,17 @@ final class RegistryProxy(target: String, tls: Option[SSLContext] = None) {
   private def answer(exchange: HttpExchange): Unit = {
     val path = exchange.getRequestURI.getPath
     seen.add(path)
+    highest.accumulateAndGet(running.incrementAndGet(), (most, now) => math.max(most, now))
+    try {
+      Thread.sleep(pause.get.toLong)
+      respond(exchange, path)
+    } finally {
+      running.decrementAndGet()
+      ()
+    }
+  }
+
+  private def respond(exchange: HttpExchange, path: String): Unit =
     if (secret.get.exists(expected => !Option(exchange.getRequestHeaders.getFirst("Authorization")).contains(expected)))
       reply(exchange, 401, """{"error_code":401,"message":"Unauthorized"}""".getBytes(UTF_8))
     else
@@ -77,7 +100,6 @@ final class RegistryProxy(target: String, tls: Option[SSLContext] = None) {
           reply(exchange, broken.status, s"""{"error_code":${broken.status},"message":"injected"}""".getBytes(UTF_8))
         case None                               => relay(exchange)
       }
-  }
 
   private def reply(exchange: HttpExchange, status: Int, body: Array[Byte]): Unit = {
     exchange.getResponseHeaders.add("Content-Type", "application/vnd.schemaregistry.v1+json")

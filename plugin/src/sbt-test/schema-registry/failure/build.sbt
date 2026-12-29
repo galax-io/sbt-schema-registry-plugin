@@ -69,5 +69,5 @@ mute := Def.uncached {
 
 quick := Def.uncached {
   val seconds = (System.nanoTime - IO.read(baseDirectory.value / "started.txt").toLong) / 1000000000L
-  Scenario.expect(s"gave up after $seconds s, under 20", seconds < 20, true)
+  Scenario.expect(s"gave up after $seconds s, under 8", seconds < 8, true)
 }

@@ -1,3 +1,9 @@
 > seed
 > schemaRegistryDownload
 > check
+# an address that takes a request and never answers is left for the next one within the deadline
+> clear
+> set schemaRegistryTimeout := scala.concurrent.duration.FiniteDuration(10, "seconds")
+> set schemaRegistryUrls := Seq(Scenario.spare.url, Scenario.proxy.url)
+> schemaRegistryDownload
+> check
