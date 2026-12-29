@@ -16,7 +16,12 @@
 > schemaRegistryDownload
 > set schemaRegistryProperties := Tls.trust
 > schemaRegistryDownload
-# a choice of the user is kept
+# asking for the check by the short name of the setting does not turn it off
 > set schemaRegistryUrls := Seq(Tls.foreign.url)
+> set schemaRegistryProperties := Tls.trust + ("ssl.endpoint.identification.algorithm" -> "https")
+-> schemaRegistryDownload
+> nothingSent
+# a choice of the user is kept
+> set schemaRegistryProperties := Tls.trust
 > set schemaRegistryProperties += ("schema.registry.ssl.endpoint.identification.algorithm" -> "none")
 > schemaRegistryDownload

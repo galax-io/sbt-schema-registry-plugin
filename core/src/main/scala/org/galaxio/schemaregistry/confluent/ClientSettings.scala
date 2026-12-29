@@ -130,10 +130,8 @@ object ClientSettings {
 
     if (authenticated.isEmpty) authenticated
     else {
-      val checked =
-        if (authenticated.keys.map(bare).exists(_ == HostCheck)) authenticated
-        else authenticated.updated(Namespace + HostCheck, "https")
-      checked.updated(Retries, "0")
+      val chosen = authenticated.get(Namespace + HostCheck).orElse(authenticated.get(HostCheck)).getOrElse("https")
+      (authenticated - HostCheck).updated(Namespace + HostCheck, chosen).updated(Retries, "0")
     }
   }
 

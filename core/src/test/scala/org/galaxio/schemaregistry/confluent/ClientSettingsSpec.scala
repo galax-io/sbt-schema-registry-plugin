@@ -58,7 +58,7 @@ class ClientSettingsSpec extends AnyFlatSpec with Matchers with EitherValues {
     configs.get("schema.registry.ssl.endpoint.identification.algorithm") shouldBe Some("https")
   }
 
-  it should "be checked as the build says, none and empty included" in {
+  it should "be checked as the build says, none and empty included, under the name the client reads it by" in {
     val algorithm = "ssl.endpoint.identification.algorithm"
     val chosen    = for {
       key   <- Seq(algorithm, s"schema.registry.$algorithm")
@@ -68,8 +68,15 @@ class ClientSettingsSpec extends AnyFlatSpec with Matchers with EitherValues {
     chosen.foreach { case (key, value) =>
       val configs = read(properties = Map(key -> value)).value.configs
 
-      configs.filter { case (name, _) => name.endsWith(algorithm) } shouldBe Map(key -> value)
+      configs.filter { case (name, _) => name.endsWith(algorithm) } shouldBe Map(s"schema.registry.$algorithm" -> value)
     }
+  }
+
+  it should "be the one of the name with the prefix when the build gives both" in {
+    val algorithm = "ssl.endpoint.identification.algorithm"
+    val configs   = read(properties = Map(algorithm -> "none", s"schema.registry.$algorithm" -> "https")).value.configs
+
+    configs.filter { case (name, _) => name.endsWith(algorithm) } shouldBe Map(s"schema.registry.$algorithm" -> "https")
   }
 
   it should "be left to the JVM when the build has no settings" in {
