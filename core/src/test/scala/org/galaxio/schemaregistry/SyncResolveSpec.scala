@@ -8,11 +8,10 @@ import java.nio.file.Files
 
 class SyncResolveSpec extends AnyFlatSpec with Matchers with EitherValues with TempFolder {
 
-  private def schema(subject: String, version: Int, references: (String, Int)*): Schema =
-    Schema(subject, version, SchemaKind.Avro, s"body of $subject $version", references.map(SubjectVersion(_, _)))
+  import TestSchemas.schema
 
   private def sync(registry: Registry, subjects: RegistrySubject*): Either[SyncError, SyncReport] =
-    Sync(subjects, folder, registry)
+    Sync(subjects, folder, "http://registry", registry)
 
   "Sync" should "read a root and its two references with one request each" in {
     val registry = InMemoryRegistry(Seq(schema("root", 1, "left" -> 1, "right" -> 2), schema("left", 1), schema("right", 2)))
@@ -65,7 +64,7 @@ class SyncResolveSpec extends AnyFlatSpec with Matchers with EitherValues with T
 
     sync(registry, RegistrySubject.pinned("a", 1), RegistrySubject.pinned("a", 2)).value
 
-    fileNames shouldBe Seq("a-1.avsc", "a-2.avsc")
+    fileNames should contain allOf ("a-1.avsc", "a-2.avsc")
     Files.readString(folder.resolve("a-2.avsc")) shouldBe "body of a 2"
   }
 
