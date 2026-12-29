@@ -119,7 +119,7 @@ class TlsHostNameIntegrationSpec extends AnyFlatSpec with Matchers with SchemaRe
     "Each task" should s"refuse a certificate for another host and send it nothing, with $name" in {
       val (outcomes, requests) = through("other.example", password, properties)
 
-      refused(outcomes) shouldBe everyTaskRefused
+      withClue(outcomes)(refused(outcomes) shouldBe everyTaskRefused)
       requests shouldBe Nil
     }
 
