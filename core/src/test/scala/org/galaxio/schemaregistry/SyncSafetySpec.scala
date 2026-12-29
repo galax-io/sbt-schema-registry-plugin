@@ -199,13 +199,13 @@ class SyncSafetySpec extends AnyFlatSpec with Matchers with EitherValues with Te
     report.warnings.mkString should include("notes.txt")
   }
 
-  it should "keep the files it still needs when a new one cannot be written" in {
+  it should "keep every earlier file, a file that is no longer needed too, when a new one cannot be written" in {
     val long = "z" * 300
     download(InMemoryRegistry(rootAndLeaf), RegistrySubject.pinned("root", 1)).value
 
     val answer = cleaning(
       InMemoryRegistry(rootAndLeaf :+ schema(long, 1)),
-      RegistrySubject.pinned("root", 1),
+      RegistrySubject.pinned("leaf", 1),
       RegistrySubject.pinned(long, 1),
     )
 
