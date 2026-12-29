@@ -1,4 +1,4 @@
-import com.sun.net.httpserver.{HttpExchange, HttpServer, HttpsConfigurator, HttpsServer}
+import com.sun.net.httpserver.{HttpExchange, HttpServer, HttpsConfigurator, HttpsParameters, HttpsServer}
 
 import java.net.http.{HttpClient, HttpRequest, HttpResponse}
 import java.net.{InetSocketAddress, URI}
@@ -10,9 +10,9 @@ import scala.jdk.CollectionConverters.*
 import scala.util.matching.Regex
 
 /** A proxy in front of a real Schema Registry: it forwards every request and records its path. Over TLS it shows the
-  * certificate of `tls`.
+  * certificate of `tls`, and with `asksForCertificate` it refuses a client that shows none.
   */
-final class RegistryProxy(target: String, tls: Option[SSLContext] = None) {
+final class RegistryProxy(target: String, tls: Option[SSLContext] = None, asksForCertificate: Boolean = false) {
 
   private val seen    = new ConcurrentLinkedQueue[String]
   private def loopback = new InetSocketAddress("127.0.0.1", 0)
@@ -31,7 +31,13 @@ final class RegistryProxy(target: String, tls: Option[SSLContext] = None) {
   private val pause   = new AtomicInteger
   private val server  = tls.fold(HttpServer.create(loopback, 0)) { context =>
     val https = HttpsServer.create(loopback, 0)
-    https.setHttpsConfigurator(new HttpsConfigurator(context))
+    https.setHttpsConfigurator(new HttpsConfigurator(context) {
+      override def configure(connection: HttpsParameters): Unit = {
+        val parameters = getSSLContext.getDefaultSSLParameters
+        parameters.setNeedClientAuth(asksForCertificate)
+        connection.setSSLParameters(parameters)
+      }
+    })
     https
   }
 
