@@ -57,7 +57,11 @@ lazy val sbtSchemaRegistryPlugin = (project in file("plugin"))
     Compile / packageBin / mappings ++= (core / Compile / packageBin / mappings).value,
     Compile / packageSrc / mappings ++= (core / Compile / packageSrc / mappings).value,
     Compile / doc / tastyFiles ++= (core / Compile / tastyFiles).value,
-    scriptedLaunchOpts ++= Seq("-Xmx1024M", "-Dplugin.version=" + version.value),
+    scriptedLaunchOpts ++= Seq(
+      "-Xmx1024M",
+      "-Dplugin.version=" + version.value,
+      "-Dscripted.fixtures=" + (baseDirectory.value / "src" / "scripted-fixtures").getAbsolutePath,
+    ),
     scriptedBufferLog             := false,
     mimaPreviousArtifacts         := Set.empty,
   )

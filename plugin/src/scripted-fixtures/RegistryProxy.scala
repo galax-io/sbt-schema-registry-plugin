@@ -1,0 +1,51 @@
+import com.sun.net.httpserver.{HttpExchange, HttpServer}
+
+import java.net.http.{HttpClient, HttpRequest, HttpResponse}
+import java.net.{InetSocketAddress, URI}
+import java.util.concurrent.{ConcurrentLinkedQueue, Executors}
+import scala.jdk.CollectionConverters.*
+
+/** An HTTP proxy in front of a real Schema Registry: it forwards every request and records its path. */
+final class RegistryProxy(target: String) {
+
+  private val seen    = new ConcurrentLinkedQueue[String]
+  private val forward = HttpClient.newHttpClient()
+  private val workers = Executors.newCachedThreadPool { (work: Runnable) =>
+    val thread = new Thread(work)
+    thread.setDaemon(true)
+    thread
+  }
+  private val server  = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0)
+
+  server.setExecutor(workers)
+  server.createContext(
+    "/",
+    (exchange: HttpExchange) =>
+      try answer(exchange)
+      finally exchange.close(),
+  )
+  server.start()
+
+  /** The address to use in place of the registry's. */
+  val url: String = s"http://127.0.0.1:${server.getAddress.getPort}"
+
+  /** The paths of the requests received since the last `reset`, without their query strings. */
+  def requests: Seq[String] = seen.asScala.toSeq
+
+  def reset(): Unit = seen.clear()
+
+  private def answer(exchange: HttpExchange): Unit = {
+    seen.add(exchange.getRequestURI.getPath)
+    val request  = HttpRequest
+      .newBuilder(URI.create(target + exchange.getRequestURI.toString))
+      .method(exchange.getRequestMethod, HttpRequest.BodyPublishers.ofByteArray(exchange.getRequestBody.readAllBytes()))
+    for {
+      name  <- Seq("Authorization", "Accept", "Content-Type")
+      value <- Option(exchange.getRequestHeaders.getFirst(name))
+    } request.header(name, value)
+    val response = forward.send(request.build(), HttpResponse.BodyHandlers.ofByteArray())
+    exchange.getResponseHeaders.add("Content-Type", "application/vnd.schemaregistry.v1+json")
+    exchange.sendResponseHeaders(response.statusCode(), response.body().length.toLong)
+    exchange.getResponseBody.write(response.body())
+  }
+}
