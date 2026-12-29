@@ -205,6 +205,24 @@ class DownloaderSpec extends AnyFlatSpec with Matchers with MockitoSugar {
     config.size shouldBe 3
   }
 
+  private val hostNameAlgorithm = "schema.registry.ssl.endpoint.identification.algorithm"
+
+  "Downloader.withHostNameCheck" should "leave empty settings empty" in {
+    Downloader.withHostNameCheck(Map.empty) shouldBe Map.empty
+  }
+
+  it should "ask for the host name check when the settings do not say" in {
+    Downloader.withHostNameCheck(Map("basic.auth.user.info" -> "u:p")) shouldBe
+      Map("basic.auth.user.info" -> "u:p", hostNameAlgorithm -> "https")
+  }
+
+  for (value <- List("none", "", "https"))
+    it should s"keep the algorithm '$value' set by the build" in {
+      val config = Map[String, Any](hostNameAlgorithm -> value)
+
+      Downloader.withHostNameCheck(config) shouldBe config
+    }
+
   "Downloader" should "return Left with InvalidSubjectName for forward slash" in withTempDir { dir =>
     val client     = mock[SchemaRegistryClient]
     val downloader = new Downloader(client, dir, testLogger)
