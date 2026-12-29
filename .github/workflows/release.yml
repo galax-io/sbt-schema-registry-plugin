@@ -45,7 +45,7 @@ jobs:
         # Integration tests (it/test) and scripted tests run in ci.yml on PRs
         # before merge — no need to re-run with Docker during release.
         # `+` cross-builds across crossScalaVersions (2.12 -> sbt 1.x, 3 -> sbt 2.x).
-        run: sbt +compile +test
+        run: sbt +compile +testFull
 
       - name: Publish to Maven Central via sbt-ci-release
         env:
