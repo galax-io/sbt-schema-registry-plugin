@@ -126,6 +126,14 @@ object Downloader {
     properties ++ authEntries
   }
 
+  /** The settings with the check of the host name in the registry's certificate. A client that has settings accepts any name
+    * unless they name the algorithm, so it is named here; the value of the build, `none` and an empty one included, is kept.
+    * Empty settings stay empty, and such a client takes the TLS settings of the JVM.
+    */
+  private[avro] def withHostNameCheck(config: Map[String, Any]): Map[String, Any] =
+    if (config.isEmpty) config
+    else Map[String, Any]("schema.registry.ssl.endpoint.identification.algorithm" -> "https") ++ config
+
   /** The registry addresses in a comma-separated setting, without the spaces around them and without empty parts. */
   private[avro] def addressesOf(registryUrl: String): List[String] =
     registryUrl.split(',').map(_.trim).filter(_.nonEmpty).toList
@@ -142,7 +150,7 @@ object Downloader {
       properties: Map[String, String] = Map.empty,
   ): CachedSchemaRegistryClient = {
     val addresses = addressesOf(rootUrl)
-    val config    = buildConfig(auth, properties)
+    val config    = withHostNameCheck(buildConfig(auth, properties))
     if (config.isEmpty) new CachedSchemaRegistryClient(addresses.mkString(","), cacheSize)
     else new CachedSchemaRegistryClient(addresses.asJava, cacheSize, new JHashMap[String, Any](config.asJava))
   }

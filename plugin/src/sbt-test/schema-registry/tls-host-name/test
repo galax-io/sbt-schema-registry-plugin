@@ -1,0 +1,25 @@
+-> Compile / schemaRegistryDownload
+-> Compile / schemaRegistryRegister
+-> Compile / schemaRegistryTestCompatibility
+-> schemaRegistryListSubjects
+> verifyNothingSent
+
+> set schemaRegistryAuth := None
+-> Compile / schemaRegistryDownload
+-> Compile / schemaRegistryRegister
+-> Compile / schemaRegistryTestCompatibility
+-> schemaRegistryListSubjects
+> verifyNothingSent
+
+> set schemaRegistryProperties += ("schema.registry.ssl.endpoint.identification.algorithm" -> "none")
+> Compile / schemaRegistryDownload
+> Compile / schemaRegistryRegister
+> Compile / schemaRegistryTestCompatibility
+> schemaRegistryListSubjects
+
+> set schemaRegistryUrl := TlsProxyFixture.ownUrl
+> set schemaRegistryProperties := TlsProxyFixture.trust
+> Compile / schemaRegistryDownload
+> Compile / schemaRegistryRegister
+> Compile / schemaRegistryTestCompatibility
+> schemaRegistryListSubjects
