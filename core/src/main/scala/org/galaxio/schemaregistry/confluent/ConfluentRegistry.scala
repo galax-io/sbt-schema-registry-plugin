@@ -21,10 +21,10 @@ final class ConfluentRegistry(settings: ClientSettings) extends Registry {
   rest.setHttpReadTimeoutMs(settings.readTimeout.toMillis.toInt)
 
   def version(subject: String, version: Int): Either[RegistryError, Schema] =
-    asked(s"reading version $version of $subject")(rest.getVersion(subject, version)).flatMap(toSchema)
+    asked(s"reading version $version of $subject")(rest.getVersion(subject, version)).flatMap(ConfluentRegistry.toSchema)
 
   def latest(subject: String): Either[RegistryError, Schema] =
-    asked(s"reading the latest version of $subject")(rest.getLatestVersion(subject)).flatMap(toSchema)
+    asked(s"reading the latest version of $subject")(rest.getLatestVersion(subject)).flatMap(ConfluentRegistry.toSchema)
 
   def subjects(): Either[RegistryError, Seq[String]] =
     asked("listing the subjects")(rest.getAllSubjects()).map(_.asScala.toSeq)
@@ -33,17 +33,6 @@ final class ConfluentRegistry(settings: ClientSettings) extends Registry {
 
   private def asked[A](what: String)(call: => A): Either[RegistryError, A] =
     Try(call).toEither.left.map(ConfluentRegistry.error(what, _, settings.redact))
-
-  private def toSchema(answer: RestSchema): Either[RegistryError, Schema] =
-    SchemaKind
-      .fromRegistry(Option(answer.getSchemaType))
-      .left
-      .map(reason => RegistryError.Permanent(s"${answer.getSubject}: $reason"))
-      .map { kind =>
-        val references = Option(answer.getReferences)
-          .fold(Seq.empty[SubjectVersion])(_.asScala.toSeq.map(of => SubjectVersion(of.getSubject, of.getVersion.intValue)))
-        Schema(answer.getSubject, answer.getVersion.intValue, kind, answer.getSchema, references)
-      }
 }
 
 object ConfluentRegistry {
@@ -61,5 +50,28 @@ object ConfluentRegistry {
       case other if other.getClass.getName == NoResponse                                       => RegistryError.Transient(message)
       case _                                                                                   => RegistryError.Permanent(message)
     }
+  }
+
+  private[confluent] def toSchema(answer: RestSchema): Either[RegistryError, Schema] = {
+    val referred = Option(answer.getReferences).fold(Seq.empty)(_.asScala.toSeq).map { of =>
+      Option(of.getSubject).zip(Option(of.getVersion)).map { case (subject, version) =>
+        SubjectVersion(subject, version.intValue)
+      }
+    }
+    val whole    = for {
+      subject <- Option(answer.getSubject)
+      version <- Option(answer.getVersion)
+      body    <- Option(answer.getSchema)
+      _       <- Option.when(referred.forall(_.isDefined))(())
+    } yield (subject, version.intValue, body)
+
+    for {
+      read                    <- whole.toRight(RegistryError.Permanent("the registry gave an incomplete answer"))
+      (subject, version, body) = read
+      kind                    <- SchemaKind
+                                   .fromRegistry(Option(answer.getSchemaType))
+                                   .left
+                                   .map(reason => RegistryError.Permanent(s"$subject: $reason"))
+    } yield Schema(subject, version, kind, body, referred.flatten)
   }
 }

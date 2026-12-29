@@ -2,6 +2,7 @@ package org.galaxio.schemaregistry
 package confluent
 
 import com.fasterxml.jackson.core.{JsonParseException, JsonParser}
+import io.confluent.kafka.schemaregistry.client.rest.entities.Schema as RestSchema
 import io.confluent.kafka.schemaregistry.client.rest.exceptions.RestClientException
 import org.apache.hc.core5.http.NoHttpResponseException
 import org.scalatest.flatspec.AnyFlatSpec
@@ -58,5 +59,18 @@ class ErrorMappingSpec extends AnyFlatSpec with Matchers {
     val error = ConfluentRegistry.error("reading", IOException("cannot reach al:pw-word"), _.replace("pw-word", "***"))
 
     error.message shouldBe "reading failed: IOException: cannot reach al:***"
+  }
+
+  "An answer without a subject, a version or a schema" should "be an error, not an exception" in {
+    val answers = Seq(
+      new RestSchema(null, Integer.valueOf(1), Integer.valueOf(1), "AVRO", java.util.Collections.emptyList(), "{}"),
+      new RestSchema("s", null, Integer.valueOf(1), "AVRO", java.util.Collections.emptyList(), "{}"),
+      new RestSchema("s", Integer.valueOf(1), Integer.valueOf(1), "AVRO", java.util.Collections.emptyList(), null),
+    )
+
+    answers.map(ConfluentRegistry.toSchema).foreach {
+      case Left(RegistryError.Permanent(message)) => message should include("incomplete")
+      case other                                  => fail(s"not a permanent error: $other")
+    }
   }
 }

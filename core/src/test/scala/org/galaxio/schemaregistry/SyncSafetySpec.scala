@@ -33,13 +33,14 @@ class SyncSafetySpec extends AnyFlatSpec with Matchers with EitherValues with Te
     val outside = s"../outside-${folder.getFileName}"
     val held    = InMemoryRegistry(Seq(schema("orders", 1)))
     val lying   = new Registry {
-      def version(subject: String, version: Int) = held.version(subject, version).map(_.copy(subject = outside))
-      def latest(subject: String)                = held.latest(subject).map(_.copy(subject = outside))
-      def subjects()                             = held.subjects()
-      def close(): Unit                          = ()
+      def version(subject: String, version: Int): Either[RegistryError, Schema] =
+        held.version(subject, version).map(_.copy(subject = outside))
+      def latest(subject: String): Either[RegistryError, Schema]                = held.latest(subject).map(_.copy(subject = outside))
+      def subjects(): Either[RegistryError, Seq[String]]                        = held.subjects()
+      def close(): Unit                                                         = ()
     }
 
-    val files = Seq(RegistrySubject.latest("orders"), RegistrySubject.pinned("orders", 1))
+    val files   = Seq(RegistrySubject.latest("orders"), RegistrySubject.pinned("orders", 1))
       .map(wanted => download(lying, wanted).value.files)
     val escaped = Files.deleteIfExists(folder.resolve(s"$outside-1.avsc").normalize)
 
@@ -178,5 +179,14 @@ class SyncSafetySpec extends AnyFlatSpec with Matchers with EitherValues with Te
     download(newer, RegistrySubject.latest("root")).left.value shouldBe SyncError("down")
 
     snapshot shouldBe before
+  }
+
+  it should "answer with an error, not an exception, when the folder cannot be written" in {
+    val taken = write("taken", "a file where the folder belongs")
+
+    val answer =
+      Sync(Seq(RegistrySubject.pinned("leaf", 1)), taken, false, 1, "http://registry", InMemoryRegistry(rootAndLeaf))
+
+    answer.left.value.message should include(taken.toString)
   }
 }

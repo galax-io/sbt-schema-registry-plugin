@@ -54,6 +54,7 @@ private object SchemaFiles {
       needed.filter(schema => !owned(schema.fileName) && Files.exists(folder.resolve(schema.fileName))).map(_.fileName).toSet
     needed
       .filterNot(schema => foreign(schema.fileName))
+      .filterNot(schema => holds(folder.resolve(schema.fileName), schema.sha256))
       .foreach(schema => schema.body.foreach(AtomicFile.write(folder.resolve(schema.fileName), _)))
 
     val names           = needed.map(_.fileName).toSet
@@ -83,10 +84,10 @@ private object SchemaFiles {
     )
   }
 
-  def unchanged(folder: Path, entry: ManifestEntry): Boolean = {
-    val file = folder.resolve(entry.file)
-    Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) && sha256(Files.readAllBytes(file)) == entry.sha256
-  }
+  def unchanged(folder: Path, entry: ManifestEntry): Boolean = holds(folder.resolve(entry.file), entry.sha256)
+
+  private def holds(file: Path, sha: String): Boolean =
+    Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) && sha256(Files.readAllBytes(file)) == sha
 
   def sha256(content: Array[Byte]): String =
     MessageDigest.getInstance("SHA-256").digest(content).map(byte => f"$byte%02x").mkString

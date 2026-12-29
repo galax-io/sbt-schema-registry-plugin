@@ -5,6 +5,7 @@ import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
 import java.nio.file.Files
+import java.nio.file.attribute.FileTime
 
 class SyncCacheSpec extends AnyFlatSpec with Matchers with EitherValues with TempFolder {
 
@@ -23,6 +24,16 @@ class SyncCacheSpec extends AnyFlatSpec with Matchers with EitherValues with Tem
 
     registry.calls shouldBe empty
     report.files shouldBe Seq("leaf-1.avsc", "root-1.avsc").map(folder.resolve)
+  }
+
+  it should "leave a file that already holds the latest schema as it is" in {
+    download(InMemoryRegistry(rootAndLeaf), RegistrySubject.latest("root"))
+    Seq("leaf-1.avsc", "root-1.avsc").foreach(name => Files.setLastModifiedTime(folder.resolve(name), FileTime.fromMillis(0)))
+
+    download(InMemoryRegistry(rootAndLeaf), RegistrySubject.latest("root"))
+
+    Files.getLastModifiedTime(folder.resolve("root-1.avsc")).toMillis shouldBe 0
+    Files.getLastModifiedTime(folder.resolve("leaf-1.avsc")).toMillis shouldBe 0
   }
 
   it should "read a changed and a deleted file again and put both back" in {

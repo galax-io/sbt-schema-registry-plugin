@@ -1,5 +1,6 @@
 package org.galaxio.schemaregistry
 
+import java.io.IOException
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.StandardCopyOption.{ATOMIC_MOVE, REPLACE_EXISTING}
 import java.nio.file.{AtomicMoveNotSupportedException, Files, Path}
@@ -9,8 +10,15 @@ import java.util.UUID
 private[schemaregistry] object AtomicFile {
 
   /** A file beside the target, with the permissions of any new file, holding the content. */
-  def stage(target: Path, content: String): Path =
-    Files.writeString(target.resolveSibling(s".${UUID.randomUUID()}.tmp"), content, UTF_8)
+  def stage(target: Path, content: String): Path = {
+    val staged = target.resolveSibling(s".${UUID.randomUUID()}.tmp")
+    try Files.writeString(staged, content, UTF_8)
+    catch {
+      case failed: IOException =>
+        Files.deleteIfExists(staged)
+        throw failed
+    }
+  }
 
   /** Puts a staged file in the place of the target. */
   def publish(staged: Path, target: Path): Unit = {
