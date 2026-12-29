@@ -33,6 +33,8 @@ final case class Schema(
     references: Seq[SubjectVersion],
 ) {
 
+  def key: SubjectVersion = SubjectVersion(subject, version)
+
   /** The name of the schema's file in the folder of the plugin. */
   def fileName: String = s"$subject-$version.${kind.extension}"
 }
