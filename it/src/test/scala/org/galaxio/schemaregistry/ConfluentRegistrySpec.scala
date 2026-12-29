@@ -1,9 +1,11 @@
 package org.galaxio.schemaregistry
 
-import org.galaxio.schemaregistry.confluent.ConfluentRegistry
+import org.galaxio.schemaregistry.confluent.{ClientSettings, ConfluentRegistry}
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.{BeforeAndAfterAll, EitherValues}
+
+import scala.concurrent.duration.*
 
 class ConfluentRegistrySpec extends AnyFlatSpec with Matchers with EitherValues with BeforeAndAfterAll {
 
@@ -11,7 +13,8 @@ class ConfluentRegistrySpec extends AnyFlatSpec with Matchers with EitherValues 
   private val root = "confluent-registry-root"
   private val avro = "confluent-registry-avro"
 
-  private lazy val registry = ConfluentRegistry(Seq(RegistryStack.url))
+  private lazy val registry =
+    ConfluentRegistry(ClientSettings.from(Seq(RegistryStack.url), None, Map.empty, 30.seconds).value)
 
   override protected def beforeAll(): Unit = {
     RegistryStack.register(leaf, "PROTOBUF", "syntax = \"proto3\";\npackage it;\nmessage Leaf { string value = 1; }\n")

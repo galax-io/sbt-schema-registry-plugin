@@ -1,0 +1,166 @@
+package org.galaxio.schemaregistry
+package confluent
+
+import org.scalatest.EitherValues
+import org.scalatest.flatspec.AnyFlatSpec
+import org.scalatest.matchers.should.Matchers
+
+import scala.concurrent.duration.*
+
+class ClientSettingsSpec extends AnyFlatSpec with Matchers with EitherValues {
+
+  private val first  = "http://first:8081"
+  private val second = "http://second:8081"
+
+  private def read(
+      urls: Seq[String] = Seq(first),
+      auth: Option[SchemaRegistryAuth] = None,
+      properties: Map[String, String] = Map.empty,
+      timeout: FiniteDuration = 60.seconds,
+  ): Either[String, ClientSettings] =
+    ClientSettings.from(urls, auth, properties, timeout)
+
+  "The client" should "be told not to retry, however the build asks for it" in {
+    val configs =
+      read(properties = Map("max.retries" -> "7", "schema.registry.max.retries" -> "5", "proxy.host" -> "p")).value.configs
+
+    configs.get("max.retries") shouldBe Some("0")
+    configs should not contain key("schema.registry.max.retries")
+  }
+
+  "A socket timeout" should "be the share of the deadline of each address, and the connect one at most 10 seconds" in {
+    val timeouts = Seq(
+      read(urls = Seq(first, second), timeout = 60.seconds),
+      read(timeout = 4.seconds),
+      read(urls = Seq(first, second, first), timeout = 2.millis),
+    ).map(answer => answer.map(settings => (settings.connectTimeout, settings.readTimeout)).value)
+
+    timeouts shouldBe Seq((10.seconds, 30.seconds), (4.seconds, 4.seconds), (1.milli, 1.milli))
+  }
+
+  it should "be the one of the build when that one is shorter" in {
+    val settings =
+      read(properties = Map("http.read.timeout.ms" -> "5000", "schema.registry.http.connect.timeout.ms" -> "1000")).value
+
+    (settings.connectTimeout, settings.readTimeout) shouldBe ((1.second, 5.seconds))
+    settings.configs shouldBe empty
+  }
+
+  it should "refuse one of the build that is not a positive number" in {
+    Seq("0", "-1", "soon").foreach { bad =>
+      read(properties = Map("http.read.timeout.ms" -> bad)).left.value should include("http.read.timeout.ms")
+    }
+  }
+
+  "The host name of a certificate" should "be checked by a client that has settings" in {
+    val configs = read(properties = Map("ssl.truststore.location" -> "store")).value.configs
+
+    configs.get("schema.registry.ssl.endpoint.identification.algorithm") shouldBe Some("https")
+  }
+
+  it should "be checked as the build says, none and empty included" in {
+    val algorithm = "ssl.endpoint.identification.algorithm"
+    val chosen    = for {
+      key   <- Seq(algorithm, s"schema.registry.$algorithm")
+      value <- Seq("none", "", "https")
+    } yield key -> value
+
+    chosen.foreach { case (key, value) =>
+      val configs = read(properties = Map(key -> value)).value.configs
+
+      configs.filter { case (name, _) => name.endsWith(algorithm) } shouldBe Map(key -> value)
+    }
+  }
+
+  it should "be left to the JVM when the build has no settings" in {
+    read().value.configs shouldBe empty
+  }
+
+  private def userInfo(settings: ClientSettings): Map[String, String] =
+    settings.configs.filter { case (name, _) => name.contains("basic.auth.") }
+
+  private def sent(info: String): Map[String, String] =
+    Map("basic.auth.credentials.source" -> "USER_INFO", "basic.auth.user.info" -> info)
+
+  "A login in an address" should "be taken out of it and, decoded, sent to every address" in {
+    val settings = read(urls = Seq("http://al%40ice:p%3Ass+w@first:8081/path", second)).value
+
+    settings.urls shouldBe Seq("http://first:8081/path", second)
+    userInfo(settings) shouldBe sent("al@ice:p:ss+w")
+  }
+
+  it should "be taken out of it and not sent when the build names its own authentication" in {
+    val settings = read(
+      urls = Seq("http://url:url-password@first:8081"),
+      auth = Some(SchemaRegistryAuth.BasicAuth("key", "key-password")),
+      properties = Map(
+        "schema.registry.basic.auth.user.info"          -> "other:other-password",
+        "schema.registry.basic.auth.credentials.source" -> "URL",
+        "basic.auth.user.info"                          -> "third:third-password",
+      ),
+    ).value
+
+    settings.urls shouldBe Seq(first)
+    userInfo(settings) shouldBe sent("key:key-password")
+  }
+
+  it should "be refused when another address has another one" in {
+    val error = read(urls = Seq("http://a:one@first:8081", "http://a:two@second:8081")).left.value
+
+    error should include("different logins")
+    (error should not).include("one")
+    (error should not).include("two")
+  }
+
+  it should "be refused beside a bearer authentication" in {
+    Seq("bearer.auth.credentials.source", "schema.registry.bearer.auth.token").foreach { key =>
+      val error = read(urls = Seq("http://a:pass-word@first:8081"), properties = Map(key -> "STATIC_TOKEN")).left.value
+
+      error should include("bearer")
+      (error should not).include("pass-word")
+    }
+  }
+
+  it should "be refused, not repeated, when it was not percent-encoded" in {
+    val error = read(urls = Seq("http://a:pa/ss@first:8081")).left.value
+
+    error should include("percent-encode")
+    (error should not).include("pa/ss")
+  }
+
+  "A secret" should "be starred in a message, a password from an address both as written and decoded" in {
+    val settings = read(urls = Seq("http://alice:url%20word@first:8081")).value
+
+    settings.redact("sent url%20word and url word") shouldBe "sent *** and ***"
+  }
+
+  it should "be starred when it is a password of the authentication or the value of a property that holds one" in {
+    val properties = Map(
+      "ssl.keystore.password"            -> "store-word",
+      "schema.registry.ssl.keystore.key" -> "KEY-BYTES",
+      "ssl.private.key"                  -> "PEM-BYTES",
+      "bearer.auth.client.secret"        -> "client-shh",
+      "bearer.auth.token"                -> "jwt-value",
+      "sasl.jaas.config"                 -> "module-line",
+      "proxy.host"                       -> "proxy-name",
+    )
+    val settings   = read(auth = Some(SchemaRegistryAuth.BasicAuth("key", "auth-word")), properties = properties).value
+
+    settings
+      .redact((properties - "proxy.host").values.mkString(" ")) shouldBe Seq.fill(properties.size - 1)("***").mkString(" ")
+    settings.redact("auth-word through proxy-name as key") shouldBe "*** through proxy-name as key"
+  }
+
+  it should "be starred with and without the user it is written with" in {
+    val settings = read(properties = Map("schema.registry.basic.auth.user.info" -> "bob:bob-word")).value
+
+    settings.redact("bob:bob-word, then bob-word alone") shouldBe "***, then *** alone"
+  }
+
+  it should "be starred whole when a shorter one is a part of it, and an empty one changes nothing" in {
+    val properties =
+      Map("ssl.key.password" -> "word", "ssl.keystore.password" -> "word-and-more", "ssl.truststore.password" -> "")
+
+    read(properties = properties).value.redact("word-and-more, word") shouldBe "***, ***"
+  }
+}

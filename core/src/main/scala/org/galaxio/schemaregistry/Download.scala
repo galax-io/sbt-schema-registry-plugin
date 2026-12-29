@@ -1,17 +1,103 @@
 package org.galaxio.schemaregistry
 
-import org.galaxio.schemaregistry.confluent.ConfluentRegistry
+import org.galaxio.schemaregistry.confluent.{ClientSettings, ConfluentRegistry}
 
 import java.nio.file.Path
-import scala.util.Using
+import scala.concurrent.duration.*
+import scala.util.{Try, Using}
 
-/** What a build asks to download and where to. */
-final case class DownloadConfig(urls: Seq[String], subjects: Seq[RegistrySubject], targetFolder: Path, cleanup: Boolean)
+/** What a build asks to download, where to and how. */
+final case class DownloadConfig(
+    urls: Seq[String],
+    subjects: Seq[RegistrySubject],
+    targetFolder: Path,
+    cleanup: Boolean,
+    timeout: FiniteDuration,
+    auth: Option[SchemaRegistryAuth],
+    properties: Map[String, String],
+    parallelism: Int,
+    retries: Int,
+) {
 
-/** Downloads from the registry behind the addresses of a configuration. */
+  override def toString: String = {
+    val addresses = urls.map(ClientSettings.masked)
+    val shown     = properties.map { case (key, value) => key -> (if (ClientSettings.holdsSecret(key)) "***" else value) }
+    s"DownloadConfig($addresses,$subjects,$targetFolder,$cleanup,$timeout,$auth,$shown,$parallelism,$retries)"
+  }
+}
+
+/** Downloads from the registry behind the addresses of a configuration. Every setting is checked before the first request. */
 object Download {
-  def run(config: DownloadConfig): Either[SyncError, SyncReport] = {
-    val identity = config.urls.map(_.stripSuffix("/")).sorted.mkString(",")
-    Using.resource(ConfluentRegistry(config.urls))(Sync(config.subjects, config.targetFolder, config.cleanup, identity, _))
+
+  private val Cluster = "bearer.auth.logical.cluster"
+
+  def run(config: DownloadConfig): Either[SyncError, SyncReport] =
+    for {
+      _        <- checked(config).left.map(SyncError(_))
+      settings <- ClientSettings.from(config.urls, config.auth, config.properties, config.timeout).left.map(SyncError(_))
+      registry <- opened(config, settings)
+      report   <- Using.resource(registry)(
+                    Sync(
+                      config.subjects,
+                      config.targetFolder,
+                      config.cleanup,
+                      config.parallelism,
+                      identity(settings.urls, config.properties),
+                      _,
+                    ),
+                  )
+    } yield report
+
+  /** The registry a manifest belongs to: its addresses in any order, without logins, and the logical cluster when named. */
+  private[schemaregistry] def identity(urls: Seq[String], properties: Map[String, String]): String =
+    (urls.map(url => ClientSettings.withoutLogin(url).stripSuffix("/")).sorted ++ cluster(properties)).mkString(",")
+
+  private def cluster(properties: Map[String, String]): Option[String] =
+    properties.get(s"schema.registry.$Cluster").orElse(properties.get(Cluster))
+
+  private def checked(config: DownloadConfig): Either[String, Unit] = {
+    val longest = Int.MaxValue.millis
+    for {
+      _ <- Either.cond(
+             config.parallelism >= 1 && config.parallelism <= 32,
+             (),
+             s"schemaRegistryParallelism must be from 1 to 32, not ${config.parallelism}",
+           )
+      _ <- Either.cond(
+             config.retries >= 0 && config.retries <= 10,
+             (),
+             s"schemaRegistryRetries must be from 0 to 10, not ${config.retries}",
+           )
+      _ <- Either.cond(
+             config.timeout > Duration.Zero && config.timeout <= longest,
+             (),
+             s"schemaRegistryTimeout must be more than 0 and at most $longest, not ${config.timeout}",
+           )
+      _ <- Either.cond(config.urls.nonEmpty || config.subjects.isEmpty, (), "schemaRegistryUrls is empty")
+      _ <- Either.cond(
+             !config.urls.exists(_.exists(_.isControl)),
+             (),
+             "schemaRegistryUrls has an address with a control character",
+           )
+      _ <- config.subjects.map(RegistrySubject.validate).collectFirst { case Left(reason) => reason }.toLeft(())
+      _ <- Either.cond(!cluster(config.properties).exists(_.exists(_.isControl)), (), s"$Cluster has a control character")
+    } yield ()
+  }
+
+  private def opened(config: DownloadConfig, settings: ClientSettings): Either[SyncError, Registry] =
+    if (settings.urls.isEmpty) Right(Unaddressed)
+    else
+      Try(ConfluentRegistry(settings)).toEither
+        .map(RetryingRegistry(_, config.retries, config.timeout, Timer.system))
+        .left
+        .map(failed => SyncError(settings.redact(s"the registry client cannot be set up: ${failed.getMessage}")))
+
+  private object Unaddressed extends Registry {
+    private val none = Left(RegistryError.Permanent("schemaRegistryUrls is empty"))
+
+    def version(subject: String, version: Int): Either[RegistryError, Schema] = none
+    def latest(subject: String): Either[RegistryError, Schema]                = none
+    def subjects(): Either[RegistryError, Seq[String]]                        = none
+    def close(): Unit                                                         = ()
   }
 }

@@ -15,10 +15,10 @@ class SyncSafetySpec extends AnyFlatSpec with Matchers with EitherValues with Te
   private val rootAndLeaf = Seq(schema("root", 1, "leaf" -> 1), schema("leaf", 1))
 
   private def download(registry: Registry, subjects: RegistrySubject*): Either[SyncError, SyncReport] =
-    Sync(subjects, folder, false, "http://registry", registry)
+    Sync(subjects, folder, false, 1, "http://registry", registry)
 
   private def cleaning(registry: Registry, subjects: RegistrySubject*): Either[SyncError, SyncReport] =
-    Sync(subjects, folder, true, "http://registry", registry)
+    Sync(subjects, folder, true, 1, "http://registry", registry)
 
   "A download" should "refuse a subject name that cannot name a file, wherever the name comes from" in {
     val referred = InMemoryRegistry(Seq(schema("a", 1, "../b" -> 1), schema("../b", 1)))

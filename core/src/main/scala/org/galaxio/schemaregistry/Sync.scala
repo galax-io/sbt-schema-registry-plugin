@@ -28,6 +28,7 @@ object Sync {
       subjects: Seq[RegistrySubject],
       folder: Path,
       cleanup: Boolean,
+      parallelism: Int,
       identity: String,
       registry: Registry,
   ): Either[SyncError, SyncReport] = {
@@ -44,8 +45,8 @@ object Sync {
       listed <- registryNames(subjects, registry)
       names   = (named ++ matched(subjects, listed)).distinct
       _      <- usable(names ++ pinned.map(_.subject))
-      newest <- readAll(names, name => registry.latest(name).map(fetched))
-      others <- resolve(pinned ++ newest.flatMap(_.references), newest.map(_.key).toSet) { key =>
+      newest <- readAll(names, parallelism)(name => registry.latest(name).map(fetched))
+      others <- resolve(pinned ++ newest.flatMap(_.references), newest.map(_.key).toSet, parallelism) { key =>
                   cache.get(key).fold(registry.version(key.subject, key.version).map(fetched))(entry => Right(cached(entry)))
                 }
       needed  = (newest ++ others).sortBy(_.fileName)
@@ -88,7 +89,7 @@ object Sync {
         .filterNot(pattern => listed.exists(pattern.matcher(_).matches()))
         .map(pattern => s"no subject matches ${pattern.pattern}")
 
-  private def resolve(wanted: Seq[SubjectVersion], seen: Set[SubjectVersion])(
+  private def resolve(wanted: Seq[SubjectVersion], seen: Set[SubjectVersion], parallelism: Int)(
       read: SubjectVersion => Either[RegistryError, Needed],
   ): Either[SyncError, Seq[Needed]] = {
     val next = wanted.distinct.filterNot(seen)
@@ -96,13 +97,13 @@ object Sync {
     else
       for {
         _     <- usable(next.map(_.subject))
-        level <- readAll(next, read)
-        rest  <- resolve(level.flatMap(_.references), seen ++ next)(read)
+        level <- readAll(next, parallelism)(read)
+        rest  <- resolve(level.flatMap(_.references), seen ++ next, parallelism)(read)
       } yield level ++ rest
   }
 
-  private def readAll[A](keys: Seq[A], read: A => Either[RegistryError, Needed]): Either[SyncError, Seq[Needed]] =
-    keys.foldLeft[Either[SyncError, Seq[Needed]]](Right(Seq.empty)) { (done, key) =>
-      done.flatMap(needed => read(key).left.map(error => SyncError(error.message)).map(needed :+ _))
-    }
+  private def readAll[A](keys: Seq[A], parallelism: Int)(
+      read: A => Either[RegistryError, Needed],
+  ): Either[SyncError, Seq[Needed]] =
+    Parallel.traverse(keys, parallelism)(read).left.map(error => SyncError(error.message))
 }

@@ -9,7 +9,7 @@ final case class Ref(name: String, subject: String, version: Int = 1)
 /** The registry of a scenario: its subjects carry a prefix of their own, so scenarios and reruns do not meet. */
 object Scenario {
 
-  private val registry = sys.env.getOrElse("SCHEMA_REGISTRY_URL", "http://localhost:8081")
+  val registry: String = sys.env.getOrElse("SCHEMA_REGISTRY_URL", "http://localhost:8081")
   private val client   = HttpClient.newHttpClient()
 
   val prefix: String = UUID.randomUUID().toString.take(8)

@@ -1,0 +1,7 @@
+> seed
+> schemaRegistryDownload
+> check
+> set schemaRegistryAuth := Some(SchemaRegistryAuth.BasicAuth("reader", "hunter3"))
+> refused
+> set schemaRegistryAuth := None
+> refused

@@ -1,0 +1,22 @@
+> seed
+# the certificate names another host: only properties, then with a password, then in a list of addresses
+-> schemaRegistryDownload
+> set schemaRegistryAuth := Some(SchemaRegistryAuth.BasicAuth("reader", "hunter2"))
+-> schemaRegistryDownload
+> set schemaRegistryUrls := Seq("http://127.0.0.1:1", Tls.foreign.url)
+-> schemaRegistryDownload
+# without any setting the trust of the JVM applies, and the host name still does
+> set schemaRegistryProperties := Map()
+> set schemaRegistryAuth := None
+> trustByJvm
+-> schemaRegistryDownload
+> nothingSent
+# the certificate of the right host works without and with properties
+> set schemaRegistryUrls := Seq(Tls.own.url)
+> schemaRegistryDownload
+> set schemaRegistryProperties := Tls.trust
+> schemaRegistryDownload
+# a choice of the user is kept
+> set schemaRegistryUrls := Seq(Tls.foreign.url)
+> set schemaRegistryProperties += ("schema.registry.ssl.endpoint.identification.algorithm" -> "none")
+> schemaRegistryDownload

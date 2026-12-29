@@ -1,17 +1,22 @@
-import com.sun.net.httpserver.{HttpExchange, HttpServer}
+import com.sun.net.httpserver.{HttpExchange, HttpServer, HttpsConfigurator, HttpsServer}
 
 import java.net.http.{HttpClient, HttpRequest, HttpResponse}
 import java.net.{InetSocketAddress, URI}
 import java.nio.charset.StandardCharsets.UTF_8
 import java.util.concurrent.atomic.{AtomicInteger, AtomicReference}
-import java.util.concurrent.{ConcurrentLinkedQueue, Executors}
+import java.util.concurrent.{ConcurrentLinkedQueue, CountDownLatch, Executors, TimeUnit}
+import javax.net.ssl.SSLContext
 import scala.jdk.CollectionConverters.*
 import scala.util.matching.Regex
 
-/** An HTTP proxy in front of a real Schema Registry: it forwards every request and records its path. */
-final class RegistryProxy(target: String) {
+/** A proxy in front of a real Schema Registry: it forwards every request and records its path. Over TLS it shows the
+  * certificate of `tls`.
+  */
+final class RegistryProxy(target: String, tls: Option[SSLContext] = None) {
 
   private val seen    = new ConcurrentLinkedQueue[String]
+  private def loopback = new InetSocketAddress("127.0.0.1", 0)
+
   private val fault   = new AtomicReference(Option.empty[RegistryProxy.Fault])
   private val forward = HttpClient.newHttpClient()
   private val workers = Executors.newCachedThreadPool { (work: Runnable) =>
@@ -19,7 +24,13 @@ final class RegistryProxy(target: String) {
     thread.setDaemon(true)
     thread
   }
-  private val server  = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0)
+  private val secret  = new AtomicReference(Option.empty[String])
+  private val silent  = new CountDownLatch(1)
+  private val server  = tls.fold(HttpServer.create(loopback, 0)) { context =>
+    val https = HttpsServer.create(loopback, 0)
+    https.setHttpsConfigurator(new HttpsConfigurator(context))
+    https
+  }
 
   server.setExecutor(workers)
   server.createContext(
@@ -31,7 +42,8 @@ final class RegistryProxy(target: String) {
   server.start()
 
   /** The address to use in place of the registry's. */
-  val url: String = s"http://127.0.0.1:${server.getAddress.getPort}"
+  val url: String =
+    if (tls.isDefined) s"https://localhost:${server.getAddress.getPort}" else s"http://127.0.0.1:${server.getAddress.getPort}"
 
   /** The paths of the requests received since the last `reset`, without their query strings. */
   def requests: Seq[String] = seen.asScala.toSeq
@@ -47,14 +59,24 @@ final class RegistryProxy(target: String) {
 
   def restore(): Unit = fault.set(None)
 
+  /** Answers `401` to every request without this `Authorization` header. */
+  def requireAuthorization(authorization: String): Unit = secret.set(Some(authorization))
+
+  /** Takes requests and never answers them. */
+  def mute(): Unit = fault.set(Some(RegistryProxy.Fault(".*".r, 0, new AtomicInteger(Int.MaxValue))))
+
   private def answer(exchange: HttpExchange): Unit = {
     val path = exchange.getRequestURI.getPath
     seen.add(path)
-    fault.get.filter(broken => broken.path.matches(path) && broken.left.getAndDecrement() > 0) match {
-      case Some(broken) =>
-        reply(exchange, broken.status, s"""{"error_code":${broken.status},"message":"injected"}""".getBytes(UTF_8))
-      case None         => relay(exchange)
-    }
+    if (secret.get.exists(expected => !Option(exchange.getRequestHeaders.getFirst("Authorization")).contains(expected)))
+      reply(exchange, 401, """{"error_code":401,"message":"Unauthorized"}""".getBytes(UTF_8))
+    else
+      fault.get.filter(broken => broken.path.matches(path) && broken.left.getAndDecrement() > 0) match {
+        case Some(broken) if broken.status == 0 => silent.await(1, TimeUnit.MINUTES)
+        case Some(broken)                       =>
+          reply(exchange, broken.status, s"""{"error_code":${broken.status},"message":"injected"}""".getBytes(UTF_8))
+        case None                               => relay(exchange)
+      }
   }
 
   private def reply(exchange: HttpExchange, status: Int, body: Array[Byte]): Unit = {

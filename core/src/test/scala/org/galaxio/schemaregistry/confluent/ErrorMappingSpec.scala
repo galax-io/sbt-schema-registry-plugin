@@ -8,6 +8,7 @@ import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
 import java.io.EOFException
+import java.io.IOException
 import java.net.{ConnectException, MalformedURLException, SocketException, SocketTimeoutException, UnknownHostException}
 import javax.net.ssl.{SSLHandshakeException, SSLPeerUnverifiedException}
 
@@ -51,5 +52,11 @@ class ErrorMappingSpec extends AnyFlatSpec with Matchers {
 
   "The text of a failure" should "say what was asked and what went wrong" in {
     ConfluentRegistry.error("reading a", answered(404)).message should (include("reading a") and include("status 404"))
+  }
+
+  "The text of an error" should "hold no secret" in {
+    val error = ConfluentRegistry.error("reading", IOException("cannot reach al:pw-word"), _.replace("pw-word", "***"))
+
+    error.message shouldBe "reading failed: IOException: cannot reach al:***"
   }
 }

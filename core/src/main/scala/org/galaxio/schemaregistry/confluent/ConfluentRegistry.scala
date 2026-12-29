@@ -1,6 +1,7 @@
 package org.galaxio.schemaregistry
 package confluent
 
+import io.confluent.kafka.schemaregistry.client.CachedSchemaRegistryClient
 import io.confluent.kafka.schemaregistry.client.rest.RestService
 import io.confluent.kafka.schemaregistry.client.rest.entities.Schema as RestSchema
 import io.confluent.kafka.schemaregistry.client.rest.exceptions.RestClientException
@@ -11,8 +12,13 @@ import scala.jdk.CollectionConverters.*
 import scala.util.Try
 
 /** The registry behind its REST API, read through Confluent's client. */
-final class ConfluentRegistry(urls: Seq[String]) extends Registry {
-  private val rest = RestService(urls.asJava)
+final class ConfluentRegistry(settings: ClientSettings) extends Registry {
+  private val rest = RestService(settings.urls.asJava)
+
+  private val configured = Option.when(settings.configs.nonEmpty)(CachedSchemaRegistryClient(rest, 1, settings.configs.asJava))
+
+  rest.setHttpConnectTimeoutMs(settings.connectTimeout.toMillis.toInt)
+  rest.setHttpReadTimeoutMs(settings.readTimeout.toMillis.toInt)
 
   def version(subject: String, version: Int): Either[RegistryError, Schema] =
     asked(s"reading version $version of $subject")(rest.getVersion(subject, version)).flatMap(toSchema)
@@ -23,10 +29,10 @@ final class ConfluentRegistry(urls: Seq[String]) extends Registry {
   def subjects(): Either[RegistryError, Seq[String]] =
     asked("listing the subjects")(rest.getAllSubjects()).map(_.asScala.toSeq)
 
-  def close(): Unit = rest.close()
+  def close(): Unit = configured.fold(rest.close())(_.close())
 
   private def asked[A](what: String)(call: => A): Either[RegistryError, A] =
-    Try(call).toEither.left.map(ConfluentRegistry.error(what, _))
+    Try(call).toEither.left.map(ConfluentRegistry.error(what, _, settings.redact))
 
   private def toSchema(answer: RestSchema): Either[RegistryError, Schema] =
     SchemaKind
@@ -44,8 +50,8 @@ object ConfluentRegistry {
 
   private val NoResponse = "org.apache.hc.core5.http.NoHttpResponseException"
 
-  private[confluent] def error(what: String, cause: Throwable): RegistryError = {
-    val message = s"$what failed: ${cause.getClass.getSimpleName}: ${cause.getMessage}"
+  private[confluent] def error(what: String, cause: Throwable, redact: String => String = identity): RegistryError = {
+    val message = redact(s"$what failed: ${cause.getClass.getSimpleName}: ${cause.getMessage}")
     cause match {
       case answer: RestClientException                                                         =>
         if (answer.getStatus == 429 || answer.getStatus >= 500) RegistryError.Transient(message)

@@ -11,7 +11,7 @@ class SyncResolveSpec extends AnyFlatSpec with Matchers with EitherValues with T
   import TestSchemas.schema
 
   private def sync(registry: Registry, subjects: RegistrySubject*): Either[SyncError, SyncReport] =
-    Sync(subjects, folder, false, "http://registry", registry)
+    Sync(subjects, folder, false, 1, "http://registry", registry)
 
   "Sync" should "read a root and its two references with one request each" in {
     val registry = InMemoryRegistry(Seq(schema("root", 1, "left" -> 1, "right" -> 2), schema("left", 1), schema("right", 2)))
