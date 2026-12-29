@@ -19,6 +19,8 @@ it/src/test/scala/           # integration tests (Testcontainers — real Schema
 plugin/src/sbt-test/         # scripted e2e tests (sbt plugin test framework)
 ```
 
+Read [`CODESTYLE.md`](CODESTYLE.md) before you write or review Scala.
+
 ## Architecture
 
 In 2.0 the plugin layer turns sbt keys into calls of the core and holds no logic, and the core does not import sbt.

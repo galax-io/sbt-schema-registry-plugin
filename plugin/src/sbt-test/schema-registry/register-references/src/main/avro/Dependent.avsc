@@ -1,1 +1,0 @@
-{"type":"record","name":"Dependent","namespace":"it.e2e","fields":[{"name":"base","type":"it.e2e.Base"},{"name":"value","type":"string"}]}

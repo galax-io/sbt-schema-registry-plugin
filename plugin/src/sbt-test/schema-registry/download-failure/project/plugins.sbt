@@ -1,1 +1,0 @@
-../../.fixtures/plugins.sbt
