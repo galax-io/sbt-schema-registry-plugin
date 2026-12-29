@@ -1,0 +1,15 @@
+> seed
+> schemaRegistryDownload
+> check
+> set schemaRegistryAuth := Some(SchemaRegistryAuth.BasicAuth("reader", "hunter3"))
+> refused
+> set schemaRegistryAuth := None
+> refused
+# a password with spaces and punctuation, and an empty one, are sent as written
+> askPunctuated
+> set schemaRegistryAuth := Some(SchemaRegistryAuth.BasicAuth("reader", "p@ss word:;#?&%"))
+> schemaRegistryDownload
+> askEmpty
+> refused
+> set schemaRegistryAuth := Some(SchemaRegistryAuth.BasicAuth("reader", ""))
+> schemaRegistryDownload

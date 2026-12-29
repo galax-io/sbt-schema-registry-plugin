@@ -1,5 +1,0 @@
-> Compile / schemaRegistryDownload
-$ exists src/main/avro/it.e2e.Order-1.avsc
-> set schemaRegistryProperties := Map("max.retries" -> "not-a-number")
-$ delete src/main/avro/it.e2e.Order-1.avsc
--> Compile / schemaRegistryDownload

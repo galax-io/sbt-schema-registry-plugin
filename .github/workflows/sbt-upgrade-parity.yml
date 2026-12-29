@@ -13,12 +13,8 @@ name: sbt upgrade parity
 # with its base it would fail for doing its job, so it skips every later step, says so in a
 # notice and stays green. The same change as galax-io/gatling-picatinny#365.
 #
-# Kept local instead of calling the shared gate: this plugin's two cross-build axes
-# (sbtSchemaRegistryPlugin2_12, sbtSchemaRegistryPlugin) share one moduleName,
-# "sbt-schema-registry-plugin". The shared gate's MiMa step pairs a project with the first
-# published head jar whose artifact ID starts with "<moduleName>_", which pairs the Scala 3 axis
-# with the `_2.12_1.0` jar instead of `_sbt2_3` (and never checks the real `_sbt2_3` pair). This
-# copy pairs a project with its head jar by the project's own `scalaBinaryVersion` axis instead.
+# Kept local instead of calling the shared gate, which pairs a project with its head jar by a prefix of the artifact ID;
+# this copy names the sbt 2 artifact exactly.
 #
 # Deliberately self-contained: a called workflow cannot reliably check out the repository that
 # hosts it, so every step's logic lives here.
@@ -51,7 +47,7 @@ jobs:
           publish='+publishLocal +publishM2'
           mima='+mimaReportBinaryIssues'
           # Space-separated: the comparison step splits on whitespace.
-          suffixes='_2.12_1.0 _sbt2_3'
+          suffixes='_sbt2_3'
 
           # One Ivy and Coursier home shared by both sides and by nothing else on the runner:
           # the head's MiMa resolves the base from this Ivy local repository. Each side publishes
@@ -347,11 +343,7 @@ jobs:
       # mappings leave out of the published jar, which would surface as false positives. file(...)
       # is used, not packageBin or artifactPath, whose types differ between sbt 1 and sbt 2.
       # A project gets the base as its baseline when the base published a module named after it
-      # (`publish / skip` is a task, so a setting cannot ask it). Both axes of this plugin publish
-      # under the same moduleName, "sbt-schema-registry-plugin" (build.sbt), so the head jar is
-      # picked by the project's own scalaBinaryVersion axis, not by a moduleName prefix match:
-      # otherwise the Scala 3 project could be paired with the `_2.12_1.0` jar and the real
-      # `_sbt2_3` pair would never be compared.
+      # (`publish / skip` is a task, so a setting cannot ask it).
       - name: MiMa of the head against the base
         id: mima
         if: ${{ !cancelled() && steps.scope.outputs.applies == 'true' && steps.publish-base.outcome == 'success' && steps.publish-head.outcome == 'success' }}
@@ -399,7 +391,7 @@ jobs:
             ref="LocalProject(\"$p\")"
             commands+=(
               "set $ref / mimaPreviousArtifacts := { val published = Set[String]($published); val name = ($ref / moduleName).value; val id = ($ref / projectID).value; if (published.exists(a => a == name || a.startsWith(name + \"_\"))) Set(id.withRevision(\"$BASE_VERSION\").withExplicitArtifacts(Vector.empty)) else Set.empty[ModuleID] }"
-              "set $ref / mimaCurrentClassfiles := { val published = Set[String]($published); val name = ($ref / moduleName).value; if (published.exists(a => a == name || a.startsWith(name + \"_\"))) { val jars = Map[String, java.io.File]($head_jars); val axis = ($ref / scalaBinaryVersion).value; val id = if (axis == \"3\") name + \"_sbt2_3\" else name + \"_2.12_1.0\"; jars.getOrElse(id, sys.error(\"::error title=Missing head jar::project \" + name + \" (axis \" + axis + \") expects head artifact ID \" + id + \" but the head published no matching jar\")) } else ($ref / mimaCurrentClassfiles).value }"
+              "set $ref / mimaCurrentClassfiles := { val published = Set[String]($published); val name = ($ref / moduleName).value; if (published.exists(a => a == name || a.startsWith(name + \"_\"))) { val jars = Map[String, java.io.File]($head_jars); val id = name + \"_sbt2_3\"; jars.getOrElse(id, sys.error(\"::error title=Missing head jar::project \" + name + \" expects head artifact ID \" + id + \" but the head published no matching jar\")) } else ($ref / mimaCurrentClassfiles).value }"
               "set $ref / mimaFailOnNoPrevious := false"
               "set $ref / mimaCheckDirection := \"both\""
               "set $ref / mimaBinaryIssueFilters := Seq.empty"

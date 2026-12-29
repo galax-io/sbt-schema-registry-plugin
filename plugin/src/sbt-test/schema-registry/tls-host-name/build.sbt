@@ -1,21 +1,21 @@
-import org.galaxio.avro.{RegistryRegistration, RegistrySubject, SchemaRegistryAuth}
+val seed        = taskKey[Unit]("registers a subject")
+val trustByJvm  = taskKey[Unit]("makes the whole JVM trust the certificates of the proxies")
+val nothingSent = taskKey[Unit]("checks that the server with the certificate of another host got no request")
 
-@transient lazy val verifyNothingSent =
-  taskKey[Unit]("Fail if the registry behind the certificate for another host received a request")
+def subject(part: String): String = Scenario.subject(part)
 
-lazy val root = (project in file("."))
-  .settings(
-    scalaVersion                := "2.12.21",
-    schemaRegistryUrl           := TlsProxyFixture.foreignUrl,
-    schemaRegistryProperties    := TlsProxyFixture.trust,
-    schemaRegistryAuth          := Some(SchemaRegistryAuth.BasicAuth("sr-user", "sr-password")),
-    schemaRegistryIncremental   := false,
-    schemaRegistrySubjects += RegistrySubject(RegistryFixture.subject, 1),
-    schemaRegistryRegistrations := Seq(
-      RegistryRegistration(RegistryFixture.subject, baseDirectory.value / "src/main/avro/TlsOrder.avsc"),
-    ),
-    verifyNothingSent           := {
-      val received = TlsProxyFixture.requestsToForeign
-      if (received != 0) sys.error(s"The registry behind the certificate for another host received $received request(s)")
-    },
-  )
+schemaRegistryUrls       := Seq(Tls.foreign.url)
+schemaRegistrySubjects   := Seq(RegistrySubject.latest(subject("order")))
+schemaRegistryProperties := Tls.trust
+
+seed := Def.uncached {
+  Scenario.register(subject("order"), "AVRO", Scenario.record("Order"))
+}
+
+trustByJvm := Def.uncached {
+  Tls.trustByJvm()
+}
+
+nothingSent := Def.uncached {
+  Scenario.expect("requests to the wrong host", Tls.foreign.requests, Seq.empty)
+}

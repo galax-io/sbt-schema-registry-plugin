@@ -1,0 +1,16 @@
+> seed
+# the registry asks for a certificate of the client, and none is set
+-> schemaRegistryDownload
+> nothingSent
+# the key store named in the properties
+> set schemaRegistryProperties := Tls.trust ++ Tls.identity
+> schemaRegistryDownload
+> answered
+# the certificate of the JVM, with no setting
+> set schemaRegistryProperties := Map()
+> trustByJvm
+-> schemaRegistryDownload
+> nothingSent
+> identifyByJvm
+> schemaRegistryDownload
+> answered

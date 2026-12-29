@@ -1,0 +1,29 @@
+> seed
+> schemaRegistryDownload
+> newGraph
+-> schemaRegistryDownload
+> untouched
+# a failure that passes is tried again
+> flaky
+> schemaRegistryDownload
+> retried
+# one that does not is not
+> set schemaRegistrySubjects := Seq(RegistrySubject.pinned(Scenario.subject("order"), 9))
+> missing
+-> schemaRegistryDownload
+> askedOnce
+# a client with settings does not try again by itself
+> set schemaRegistrySubjects := Seq(RegistrySubject.latest(Scenario.subject("order")))
+> set schemaRegistryAuth := Some(SchemaRegistryAuth.BasicAuth("reader", "hunter2"))
+> set schemaRegistryRetries := 0
+> once
+-> schemaRegistryDownload
+> askedOnce
+> set schemaRegistryAuth := None
+> set schemaRegistryRetries := 3
+# a silent registry ends at the deadline
+> set schemaRegistrySubjects := Seq(RegistrySubject.latest(Scenario.subject("order")))
+> set schemaRegistryTimeout := scala.concurrent.duration.FiniteDuration(3, "seconds")
+> mute
+-> schemaRegistryDownload
+> quick

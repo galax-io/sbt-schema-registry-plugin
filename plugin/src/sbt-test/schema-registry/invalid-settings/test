@@ -1,0 +1,28 @@
+> seed
+> set schemaRegistryParallelism := 0
+-> schemaRegistryDownload
+> set schemaRegistryParallelism := 4
+> set schemaRegistryParallelism := 33
+-> schemaRegistryDownload
+> set schemaRegistryParallelism := 4
+> set schemaRegistryRetries := -1
+-> schemaRegistryDownload
+> set schemaRegistryRetries := 3
+> set schemaRegistryRetries := 11
+-> schemaRegistryDownload
+> set schemaRegistryRetries := 3
+> set schemaRegistryTimeout := scala.concurrent.duration.FiniteDuration(0, "seconds")
+-> schemaRegistryDownload
+> set schemaRegistryTimeout := scala.concurrent.duration.FiniteDuration(60, "seconds")
+> set schemaRegistrySubjects := Seq(RegistrySubject.pinned(Scenario.subject("order"), 0))
+-> schemaRegistryDownload
+> set schemaRegistrySubjects := Seq(RegistrySubject.latest(""))
+-> schemaRegistryDownload
+> set schemaRegistrySubjects := Seq(RegistrySubject.matching("("))
+-> schemaRegistryDownload
+> set schemaRegistrySubjects := Seq(RegistrySubject.latest(Scenario.subject("order")))
+> set schemaRegistryUrls := Seq()
+-> schemaRegistryDownload
+> set schemaRegistryUrls := Seq(Scenario.proxy.url, "http://local\u0001host")
+-> schemaRegistryDownload
+> nothingAsked

@@ -1,25 +1,31 @@
--> Compile / schemaRegistryDownload
--> Compile / schemaRegistryRegister
--> Compile / schemaRegistryTestCompatibility
--> schemaRegistryListSubjects
-> verifyNothingSent
-
+> seed
+# the certificate names another host: only properties, then with a password, then in a list of addresses
+-> schemaRegistryDownload
+> set schemaRegistryAuth := Some(SchemaRegistryAuth.BasicAuth("reader", "hunter2"))
+-> schemaRegistryDownload
+> set schemaRegistryUrls := Seq("http://127.0.0.1:1", Tls.foreign.url)
+-> schemaRegistryDownload
+# without any setting the trust of the JVM applies, and the host name still does
+> set schemaRegistryProperties := Map()
 > set schemaRegistryAuth := None
--> Compile / schemaRegistryDownload
--> Compile / schemaRegistryRegister
--> Compile / schemaRegistryTestCompatibility
--> schemaRegistryListSubjects
-> verifyNothingSent
-
+> trustByJvm
+-> schemaRegistryDownload
+> nothingSent
+# the certificate of the right host works without and with properties
+> set schemaRegistryUrls := Seq(Tls.own.url)
+> schemaRegistryDownload
+> set schemaRegistryProperties := Tls.trust
+> schemaRegistryDownload
+# a list passes over the address whose certificate names another host and sends it nothing
+> set schemaRegistryUrls := Seq(Tls.foreign.url, Tls.own.url)
+> schemaRegistryDownload
+> nothingSent
+# asking for the check by the short name of the setting does not turn it off
+> set schemaRegistryUrls := Seq(Tls.foreign.url)
+> set schemaRegistryProperties := Tls.trust + ("ssl.endpoint.identification.algorithm" -> "https")
+-> schemaRegistryDownload
+> nothingSent
+# a choice of the user is kept
+> set schemaRegistryProperties := Tls.trust
 > set schemaRegistryProperties += ("schema.registry.ssl.endpoint.identification.algorithm" -> "none")
-> Compile / schemaRegistryDownload
-> Compile / schemaRegistryRegister
-> Compile / schemaRegistryTestCompatibility
-> schemaRegistryListSubjects
-
-> set schemaRegistryUrl := TlsProxyFixture.ownUrl
-> set schemaRegistryProperties := TlsProxyFixture.trust
-> Compile / schemaRegistryDownload
-> Compile / schemaRegistryRegister
-> Compile / schemaRegistryTestCompatibility
-> schemaRegistryListSubjects
+> schemaRegistryDownload

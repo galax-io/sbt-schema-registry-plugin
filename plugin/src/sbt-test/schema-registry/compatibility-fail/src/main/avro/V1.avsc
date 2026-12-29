@@ -1,1 +1,0 @@
-{"type":"record","name":"CompatFail","namespace":"it.e2e","fields":[{"name":"id","type":"long"}]}

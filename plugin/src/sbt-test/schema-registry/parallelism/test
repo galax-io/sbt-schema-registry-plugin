@@ -1,0 +1,10 @@
+> seed
+> slow
+> schemaRegistryDownload
+> oneByOne
+> remember
+> set schemaRegistryParallelism := 8
+> slow
+> schemaRegistryDownload
+> together
+> same

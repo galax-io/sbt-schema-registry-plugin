@@ -28,7 +28,6 @@ jobs:
     outputs:
       runtime: ${{ steps.filter.outputs.runtime }}
       workflow_scripts: ${{ steps.filter.outputs.workflow_scripts }}
-      scripted_matrix: ${{ steps.filter.outputs.scripted_matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,11 +45,7 @@ jobs:
         run: |
           set -euo pipefail
           runtime="false"
-          compat_matrix="false"
           workflow_scripts="false"
-
-          FULL_MATRIX='{"include":[{"project":"sbtSchemaRegistryPlugin2_12","sbt":"1.12.12"},{"project":"sbtSchemaRegistryPlugin2_12","sbt":"1.13.0"},{"project":"sbtSchemaRegistryPlugin","sbt":"2.0.0"},{"project":"sbtSchemaRegistryPlugin","sbt":"2.0.9"}]}'
-          PR_MATRIX='{"include":[{"project":"sbtSchemaRegistryPlugin2_12","sbt":"1.13.0"},{"project":"sbtSchemaRegistryPlugin","sbt":"2.0.9"}]}'
 
           has_changes() {
             local rc=0
@@ -67,7 +62,6 @@ jobs:
 
           if [[ "$EVENT_NAME" == "workflow_dispatch" || "$GITHUB_REF" == refs/heads/release/* || ( "$EVENT_NAME" == "pull_request" && "$BASE_REF" == release/* ) ]]; then
             runtime="true"
-            compat_matrix="true"
             workflow_scripts="true"
           else
             fail_open="false"
@@ -90,15 +84,12 @@ jobs:
 
             if [[ "$fail_open" == "true" ]]; then
               runtime="true"
-              compat_matrix="true"
               workflow_scripts="true"
             else
-              if has_changes plugin/ it/ project/ ':(top,glob)*.sbt' .scalafmt.conf .sbtopts .github/workflows/ci.yml .github/actions/sbt-setup/; then
+              if has_changes core/ plugin/ it/ benchmarks/ project/ ':(top,glob)*.sbt' .scalafmt.conf .scalafix.conf .sbtopts \
+                scripts/registry.sh scripts/registry_test.sh scripts/check-artifact.sh scripts/check-artifact_test.sh \
+                .github/workflows/ci.yml .github/actions/sbt-setup/; then
                 runtime="true"
-              fi
-              if [[ "$EVENT_NAME" != "pull_request" ]] \
-                || has_changes ':(top,glob)*.sbt' project/ plugin/src/main/scala-2.12/ plugin/src/main/scala-3/ plugin/src/sbt-test/ .github/workflows/ci.yml .github/actions/sbt-setup/; then
-                compat_matrix="true"
               fi
               if has_changes scripts/test-sbt-upgrade-parity-scope.sh .github/workflows/sbt-upgrade-parity.yml .github/workflows/ci.yml; then
                 workflow_scripts="true"
@@ -106,16 +97,9 @@ jobs:
             fi
           fi
 
-          if [[ "$compat_matrix" == "true" ]]; then
-            scripted_matrix="$FULL_MATRIX"
-          else
-            scripted_matrix="$PR_MATRIX"
-          fi
-
           {
             echo "runtime=$runtime"
             echo "workflow_scripts=$workflow_scripts"
-            echo "scripted_matrix=$scripted_matrix"
           } >> "$GITHUB_OUTPUT"
 
   format:
@@ -146,11 +130,15 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/sbt-setup
         if: needs.changes.outputs.runtime != 'false'
-      - if: needs.changes.outputs.runtime != 'false'
-        run: sbt scalafmtCheckAll scalafmtSbtCheck
+      # The root aggregates only the plugin and its core, so `it` and `benchmarks` are named.
+      - name: Format and Scalafix
+        if: needs.changes.outputs.runtime != 'false'
+        run: >-
+          sbt scalafmtSbtCheck scalafmtCheckAll it/scalafmtCheckAll benchmarks/scalafmtCheckAll
+          "scalafixAll --check" "it/scalafixAll --check" "benchmarks/scalafixAll --check"
       - name: Skip notice
         if: needs.changes.outputs.runtime == 'false'
-        run: echo "No Scala/sbt files changed; skipping scalafmt check."
+        run: echo "No Scala/sbt files changed; skipping scalafmt and Scalafix."
 
   workflow-scripts:
     name: Workflow scripts
@@ -167,36 +155,7 @@ jobs:
       - run: scripts/test-sbt-upgrade-parity-scope.sh
 
   test:
-    name: Test (${{ matrix.project }})
-    needs: [changes]
-    if: needs.changes.outputs.runtime == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        # One projectMatrix row per axis:
-        #   sbtSchemaRegistryPlugin2_12 -> Scala 2.12.21 -> sbt 1.x artifact (_2.12_1.0)
-        #   sbtSchemaRegistryPlugin     -> Scala 3.8.4   -> sbt 2.x artifact (_sbt2_3)
-        project: ['sbtSchemaRegistryPlugin2_12', 'sbtSchemaRegistryPlugin']
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: ./.github/actions/sbt-setup
-      - name: Compile, MiMa, and Test
-        # Single sbt session saves two JVM/launcher startups; MiMa runs before `coverage` instruments classes.
-        # MiMa is blocking on both axes, each row against its own 1.9.0 artifact (build.sbt), run by the
-        # sbt 2 build of sbt-mima-plugin that the sbt 2.0.9 launcher loads.
-        run: sbt "${{ matrix.project }}/compile" "${{ matrix.project }}/mimaReportBinaryIssues" coverage "${{ matrix.project }}/test" "${{ matrix.project }}/coverageReport" coverageOff
-      - name: Upload coverage reports to Codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          fail_ci_if_error: false
-
-  it-test:
-    name: Integration Test (${{ matrix.project }})
+    name: Test (Java ${{ matrix.java }})
     needs: [changes]
     if: needs.changes.outputs.runtime == 'true'
     runs-on: ubuntu-24.04
@@ -204,37 +163,53 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # it2_12 -> sbt 1.x axis; it -> sbt 2.x axis
-        project: ['it2_12', 'it']
+        java: ['17', '21', '25']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/sbt-setup
-      - name: Integration Test
-        run: sbt "${{ matrix.project }}/test"
+        with:
+          java-version: ${{ matrix.java }}
+      # `testFull`: sbt 2 caches `test`, and a cached result must not stand for a run.
+      - name: Unit tests with coverage
+        if: matrix.java == '17'
+        run: sbt coverage testFull coverageAggregate coverageOff
+      - name: Unit tests
+        if: matrix.java != '17'
+        run: sbt testFull
+      - name: Integration tests and benchmarks compilation
+        run: sbt it/testFull benchmarks/Jmh/compile
+      - name: Check the published artifact
+        run: |
+          set -euo pipefail
+          sbt 'set every publishTo := Some(Resolver.file("check", new File("target/check-repo").getAbsoluteFile))' publish
+          scripts/check-artifact.sh target/check-repo
+      - name: Test the scripts
+        run: |
+          scripts/registry_test.sh
+          scripts/check-artifact_test.sh
+      - name: Upload coverage reports to Codecov
+        if: matrix.java == '17'
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          fail_ci_if_error: false
 
   scripted:
-    name: Scripted (sbt ${{ matrix.sbt }})
+    name: Scripted (Java ${{ matrix.java }}, sbt ${{ matrix.sbt }})
     needs: [changes]
     if: needs.changes.outputs.runtime == 'true'
     runs-on: ubuntu-24.04
-    # Each fixture boots its own Kafka + Schema Registry containers (~45s each) across ~27 fixtures;
-    # the sbt-2 legs also compile fixture metabuilds with Scala 3. 20 min is too tight once the
-    # suite runs per-axis. (Follow-up: shard fixtures across parallel jobs to cut wall-clock.)
-    timeout-minutes: 45
+    timeout-minutes: 30
     strategy:
       fail-fast: false
-      # Each axis runs on its declared minimum (pluginCrossBuild / sbtVersion in build.sbt, which is
-      # also scripted's default) and on the newest release of its sbt line on main/release/compat PRs,
-      # or on the newest release per axis (1.13.0, 2.0.9) on ordinary code PRs.
-      matrix: ${{ fromJSON(needs.changes.outputs.scripted_matrix) }}
-    env:
-      # Testcontainers boots from sbt's meta-build classloader, where strategy
-      # ServiceLoader discovery finds no socket strategy. Point it at the daemon
-      # explicitly via the env strategy (which needs no ServiceLoader).
-      DOCKER_HOST: unix:///var/run/docker.sock
+      # The oldest sbt the plugin supports on the oldest Java, and a current one on the newer Java versions.
+      matrix:
+        include:
+          - { java: '17', sbt: '2.0.0' }
+          - { java: '21', sbt: '2.1.4' }
+          - { java: '25', sbt: '2.1.4' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -242,55 +217,18 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/sbt-setup
         with:
+          java-version: ${{ matrix.java }}
           extra-sbt-files: '["plugin/src/sbt-test/**/*.sbt","plugin/src/sbt-test/**/project/**/*.scala","plugin/src/sbt-test/**/project/build.properties"]'
-      - name: Scripted tests
-        # Some tests assert expected failures (-> prefix in sbt scripted).
-        # [error] lines in the log from download-failure, hook-compile, and
-        # hook-source-generators are intentional — they prove the plugin
-        # correctly fails the build when the registry is unreachable.
-        #
-        # sbt-2 legs: per-fixture gating (the skip list in README.md, "Scripted tests"). A fixture is
-        # skipped on sbt 2.x if either
-        #   (a) it contains an `sbt2-skip` marker file (an sbt-2-incompatible build pattern,
-        #       e.g. overriding `Compile / compile` which needs Def.uncached on sbt 2), or
-        #   (b) its project/plugins.sbt adds an external sbt plugin other than this one
-        #       (e.g. download-success -> sbt-avrohugger 2.17.0) with no sbt-2 build yet.
-        # All other fixtures run on both axes.
+      - name: Start Kafka and Schema Registry
+        run: scripts/registry.sh up
+      # Scenarios that expect a failure (`->`) print `[error]` lines on purpose.
+      - name: Scripted scenarios
         env:
           MATRIX_SBT: ${{ matrix.sbt }}
-          MATRIX_PROJECT: ${{ matrix.project }}
-        run: |
-          set -euo pipefail
-          SET_SBT="set scriptedSbt := \"$MATRIX_SBT\""
-          case "$MATRIX_SBT" in
-            1.*)
-              sbt "project $MATRIX_PROJECT" "$SET_SBT" scripted
-              ;;
-            *)
-              FIXTURES=$(for d in plugin/src/sbt-test/schema-registry/*/; do
-                n=$(basename "$d")
-                if [ -f "${d}sbt2-skip" ]; then
-                  echo "skip sbt-2 scripted: $n (sbt2-skip marker)" >&2
-                  continue
-                fi
-                pf="${d}project/plugins.sbt"
-                ext=""
-                if [ -f "$pf" ]; then
-                  ext=$(grep -E 'addSbtPlugin' "$pf" | grep -v 'sbt-schema-registry-plugin' || true)
-                fi
-                if [ -n "$ext" ]; then
-                  echo "skip sbt-2 scripted: $n (external sbt-1-only plugin)" >&2
-                  continue
-                fi
-                printf 'schema-registry/%s ' "$n"
-              done)
-              if [ -z "$FIXTURES" ]; then
-                echo "ERROR: all sbt-2 scripted fixtures were filtered out — gating misconfigured" >&2
-                exit 1
-              fi
-              sbt "project $MATRIX_PROJECT" "$SET_SBT" "scripted $FIXTURES"
-              ;;
-          esac
+        run: sbt "set sbtSchemaRegistryPlugin / scriptedSbt := \"$MATRIX_SBT\"" sbtSchemaRegistryPlugin/scripted
+      - name: Stop Kafka and Schema Registry
+        if: always()
+        run: scripts/registry.sh down
 
   parity:
     name: sbt upgrade parity
