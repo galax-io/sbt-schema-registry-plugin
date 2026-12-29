@@ -74,8 +74,8 @@ run "another artifact name" 1 "expected $PLUGIN" "$repo"
 
 forbidden() {
   local name="$1" group="$2" artifact="$3" scope="$4" repo="$WORK_DIR/forbidden-$2-$3"
-  publish "$repo" "$PLUGIN" "$GOOD_DEPENDENCIES
-$(dependency "$group" "$artifact" "$scope")" "${CLASSES[@]}"
+  publish "$repo" "$PLUGIN" "$(dependency "$group" "$artifact" "$scope")
+$GOOD_DEPENDENCIES" "${CLASSES[@]}"
   run "$name" 1 "$group:$artifact" "$repo"
 }
 

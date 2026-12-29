@@ -24,8 +24,9 @@ if [ "$#" -ne 1 ] || [ ! -d "$1" ]; then
   exit 2
 fi
 
-mapfile -t poms < <(find "$1" -name '*.pom' | sort)
-[ "${#poms[@]}" -eq 1 ] || fail "expected one artifact in $1, found ${#poms[@]}: ${poms[*]}"
+poms=()
+while IFS= read -r found; do poms+=("$found"); done < <(find "$1" -name '*.pom' | sort)
+[ "${#poms[@]}" -eq 1 ] || fail "expected one artifact in $1, found ${#poms[@]}: ${poms[*]:-}"
 pom="${poms[0]}"
 flat="$(tr -d '\n' <"$pom")"
 
