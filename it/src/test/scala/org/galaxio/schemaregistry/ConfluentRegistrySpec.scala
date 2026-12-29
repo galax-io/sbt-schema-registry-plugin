@@ -6,6 +6,7 @@ import org.scalatest.matchers.should.Matchers
 import org.scalatest.{BeforeAndAfterAll, EitherValues}
 
 import scala.concurrent.duration.*
+import scala.util.Using
 
 class ConfluentRegistrySpec extends AnyFlatSpec with Matchers with EitherValues with BeforeAndAfterAll {
 
@@ -57,5 +58,16 @@ class ConfluentRegistrySpec extends AnyFlatSpec with Matchers with EitherValues 
 
   it should "report a subject the registry does not have as a permanent failure" in {
     registry.version("confluent-registry-none", 1).left.value shouldBe a[RegistryError.Permanent]
+  }
+
+  it should "star a password that the registry repeats in its message" in {
+    val missing  = "confluent-registry-secret"
+    val login    = Some(SchemaRegistryAuth.BasicAuth("reader", missing))
+    val settings = ClientSettings.from(Seq(RegistryStack.url), login, Map.empty, 30.seconds).value
+
+    val error = Using.resource(ConfluentRegistry(settings))(_.version(missing, 1)).left.value
+
+    (error.message should not).include(missing)
+    error.message should include("***")
   }
 }
