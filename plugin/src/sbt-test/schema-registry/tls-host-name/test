@@ -16,6 +16,10 @@
 > schemaRegistryDownload
 > set schemaRegistryProperties := Tls.trust
 > schemaRegistryDownload
+# a list passes over the address whose certificate names another host and sends it nothing
+> set schemaRegistryUrls := Seq(Tls.foreign.url, Tls.own.url)
+> schemaRegistryDownload
+> nothingSent
 # asking for the check by the short name of the setting does not turn it off
 > set schemaRegistryUrls := Seq(Tls.foreign.url)
 > set schemaRegistryProperties := Tls.trust + ("ssl.endpoint.identification.algorithm" -> "https")
