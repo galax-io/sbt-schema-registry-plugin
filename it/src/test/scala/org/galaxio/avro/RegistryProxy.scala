@@ -25,7 +25,7 @@ final class RegistryProxy private (
   private val inFlight = new AtomicInteger(0)
   private val highest  = new AtomicInteger(0)
   private val forward  = HttpClient.newHttpClient()
-  private val server   = tls.fold(HttpServer.create(RegistryProxy.anyPort, 0))(_.server(RegistryProxy.anyPort))
+  private val server   = tls.fold(HttpServer.create(RegistryProxy.loopback, 0))(_.server(RegistryProxy.everyAddress))
 
   server.setExecutor(workers)
   server.createContext(
@@ -121,8 +121,8 @@ object RegistryProxy {
     def dropped(matches: String => Boolean): Fault = new Fault(None, matches, _ < 2)
   }
 
-  /** Holds the matching requests until `size` of them have arrived, then a little longer, so that a request above the limit would be seen.
-    * It opens for good once filled, or when `size` requests do not arrive in time.
+  /** Holds the matching requests until `size` of them have arrived, then a little longer, so that a request above the limit
+    * would be seen. It opens for good once filled, or when `size` requests do not arrive in time.
     */
   final class Gate private[RegistryProxy] (size: Int, matches: String => Boolean) {
     private val arrivals = new CountDownLatch(size)
@@ -171,7 +171,12 @@ object RegistryProxy {
   def gated(target: String, size: Int)(matches: String => Boolean): RegistryProxy =
     new RegistryProxy(target, Nil, Some(new Gate(size, matches)), None)
 
-  private def anyPort: InetSocketAddress = new InetSocketAddress("127.0.0.1", 0)
+  private def loopback: InetSocketAddress = new InetSocketAddress("127.0.0.1", 0)
+
+  /** The address of the TLS proxy, which is reached as `localhost`. That name may stand for more than one address, and a client
+    * that refuses a certificate at one tries the next and reports what happened there, so the proxy listens on all of them.
+    */
+  private def everyAddress: InetSocketAddress = new InetSocketAddress(0)
 
   private def errorBody(status: Int): Array[Byte] =
     s"""{"error_code":$status,"message":"injected $status"}""".getBytes(StandardCharsets.UTF_8)
