@@ -5,7 +5,7 @@ metadata:
   description: SBT plugin that downloads Avro schemas from a Confluent Schema Registry
   annotations:
     github.com/project-slug: galax-io/sbt-schema-registry-plugin
-    galaxio.io/uses.demo-repository: "ci: its kafka-avro simulations check every commit of a release/1.x branch before a release"
+    galaxio.io/uses.demo-repository: "ci: its kafka-avro simulations check every commit of main before a release"
     galaxio.io/uses.spec-kit-galaxio-bootstrap: "process: created from the template, takes process updates via copier update"
 spec:
   type: library

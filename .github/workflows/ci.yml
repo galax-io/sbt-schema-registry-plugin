@@ -238,13 +238,13 @@ jobs:
     if: github.event_name == 'pull_request'
     uses: ./.github/workflows/sbt-upgrade-parity.yml
 
-  # The kafka-avro simulations of demo-repository on a build of this commit that is published nowhere, with everything else
-  # as released. They run sbt 1, so they check the 1.x releases only, until the demo project is on sbt 2. It needs no other
-  # job and is never filtered by changed files: a release takes only the checks a commit already has. If a failure was
-  # accidental, re-run all jobs, not the failed ones alone: those keep the older revision of demo-repository.
+  # The kafka-avro simulations of demo-repository on a build of this commit that is published nowhere, with everything else as
+  # released (BCKLG-1657). It needs no other job and is never filtered by changed files: a release takes only the
+  # checks a commit already has. If a failure was accidental, re-run all jobs, not the failed ones alone: those keep the
+  # older revision of demo-repository.
   candidate:
     name: Candidate in demo-repository
-    if: startsWith(github.base_ref, 'release/1.') || startsWith(github.ref, 'refs/heads/release/1.')
+    if: github.event_name != 'pull_request' || startsWith(github.base_ref, 'release/')
     permissions:
       contents: read
     uses: galax-io/demo-repository/.github/workflows/candidate.yml@main
