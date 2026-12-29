@@ -47,7 +47,7 @@ The test rules are the constitution's Principle III; this is what each layer cov
 
 ## Release
 
-The maintainer releases by pushing a tag: `vX.Y.Z`, or `vX.Y.Z-Mn` for a pre-release, on `release/X.Y.0`, which is cut from `main`. A patch is tagged on that branch after a cherry-pick of the fix from `main`. Once `main` no longer holds the 1.x code, a 1.x fix is made by a pull request into its release branch; after 2.0.0 is released, 1.x gets only security and crash fixes. The pushed `v*` tag starts `.github/workflows/release.yml`: it refuses a tag that is not on `main` or `release/*`, runs `sbt +compile +test`, publishes to Maven Central with sbt-ci-release and creates the GitHub Release; its notes come from git-cliff (`cliff.toml`).
+The maintainer releases by pushing a tag: `vX.Y.Z` on `release/X.Y.0`, which is cut from `main`; a pre-release tag `vX.Y.Z-Mn` goes on a release branch or on `main`. A patch is tagged on its release branch after a cherry-pick of the fix from `main`. Once `main` no longer holds the 1.x code, a 1.x fix is made by a pull request into its release branch; after 2.0.0 is released, 1.x gets only security and crash fixes. The pushed `v*` tag starts `.github/workflows/release.yml`: it refuses a tag that is not on `main` or `release/*`, runs `sbt +compile +test`, publishes to Maven Central with sbt-ci-release and creates the GitHub Release; its notes come from git-cliff (`cliff.toml`).
 
 Never delete a release tag once the Sonatype deployment has started, which leaves the deployment stuck, and never reuse a version number: Sonatype Central rejects duplicates permanently.
 

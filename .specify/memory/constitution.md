@@ -1,7 +1,8 @@
 # sbt-schema-registry-plugin Constitution
 
 Until the 2.0 code replaces it, `main` holds the 1.x code, built for sbt 1.x and sbt 2.x, and CI
-tests both builds. Principles II, VI and VII describe the 2.0 code.
+tests both builds. Principle II, and what principles III, V, VI and VII say about builds, compiler
+flags, test commands and benchmarks, describe the 2.0 code.
 
 ## Core Principles
 
