@@ -1,3 +1,5 @@
+> defaults
+> set schemaRegistryUrls := Seq(Scenario.proxy.url)
 > schemaRegistryDownload
 > nothing
 > warned

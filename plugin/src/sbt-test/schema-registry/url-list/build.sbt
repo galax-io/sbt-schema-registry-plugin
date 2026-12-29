@@ -1,6 +1,7 @@
 val seed  = taskKey[Unit]("registers a subject")
 val check = taskKey[Unit]("checks that the schema came through the second address")
 val clear = taskKey[Unit]("removes the downloaded files")
+val asked = taskKey[Unit]("checks that the silent address was tried")
 
 def subject(part: String): String = Scenario.subject(part)
 
@@ -14,6 +15,10 @@ seed := Def.uncached {
 clear := Def.uncached {
   Scenario.spare.mute()
   IO.delete(schemaRegistryTargetFolder.value)
+}
+
+asked := Def.uncached {
+  Scenario.expect("the silent address was asked", Scenario.spare.requests.nonEmpty, true)
 }
 
 check := Def.uncached {

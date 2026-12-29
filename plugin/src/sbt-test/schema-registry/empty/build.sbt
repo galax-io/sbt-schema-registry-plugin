@@ -1,7 +1,24 @@
 val nothing = taskKey[Unit]("checks that nothing was asked for and nothing written")
 val warned  = taskKey[Unit]("checks that the download said why it got nothing")
 
-schemaRegistryUrls := Seq(Scenario.proxy.url)
+val defaults = taskKey[Unit]("checks the values of a build that sets nothing")
+
+defaults := Def.uncached {
+  Scenario.expect(
+    "defaults",
+    Seq[Any](
+      schemaRegistryUrls.value,
+      schemaRegistrySubjects.value,
+      schemaRegistryCleanup.value,
+      schemaRegistryTimeout.value.toSeconds,
+      schemaRegistryAuth.value,
+      schemaRegistryProperties.value,
+      schemaRegistryParallelism.value,
+      schemaRegistryRetries.value,
+    ),
+    Seq[Any](Seq("http://localhost:8081"), Seq.empty, false, 60L, None, Map.empty, 4, 3),
+  )
+}
 
 warned := Def.uncached {
   val logs = (baseDirectory.value / "target" ** "out").get().filter(_.getPath.contains("schemaRegistry"))

@@ -32,6 +32,15 @@ class SyncSafetySpec extends AnyFlatSpec with Matchers with EitherValues with Te
     fileNames shouldBe empty
   }
 
+  it should "refuse a subject name that cannot be a path, and write nothing" in {
+    val name = "orders\ud800"
+
+    val answer = download(InMemoryRegistry(Seq(schema(name, 1))), RegistrySubject.pinned(name, 1))
+
+    answer.left.value.message should include(folder.toString)
+    fileNames shouldBe empty
+  }
+
   it should "name a file after the subject it asked for, whatever name the answer holds" in {
     val outside = s"../outside-${folder.getFileName}"
     val held    = InMemoryRegistry(Seq(schema("orders", 1), schema("users", 1)))
@@ -168,6 +177,42 @@ class SyncSafetySpec extends AnyFlatSpec with Matchers with EitherValues with Te
     val kept = Files.deleteIfExists(outside)
     kept shouldBe true
     report.warnings.mkString should include(record)
+  }
+
+  it should "ignore a record of the manifest that names another file of the folder" in {
+    write("notes.txt", "keep")
+    val entry = ManifestEntry(
+      "http://registry",
+      "notes.txt",
+      "gone",
+      1,
+      SchemaKind.Avro,
+      SchemaFiles.sha256("keep".getBytes(UTF_8)),
+      true,
+      Seq.empty,
+    )
+    Manifest.write(folder, Seq(entry))
+
+    val report = cleaning(InMemoryRegistry(Seq(schema("other", 1))), RegistrySubject.pinned("other", 1)).value
+
+    fileNames should contain("notes.txt")
+    report.warnings.mkString should include("notes.txt")
+  }
+
+  it should "keep the files it still needs when a new one cannot be written" in {
+    val long = "z" * 300
+    download(InMemoryRegistry(rootAndLeaf), RegistrySubject.pinned("root", 1)).value
+
+    val answer = cleaning(
+      InMemoryRegistry(rootAndLeaf :+ schema(long, 1)),
+      RegistrySubject.pinned("root", 1),
+      RegistrySubject.pinned(long, 1),
+    )
+
+    answer.left.value.message should include(folder.toString)
+    fileNames should contain allOf ("leaf-1.avsc", "root-1.avsc")
+    Files.readString(folder.resolve("root-1.avsc")) shouldBe "body of root 1"
+    Files.readString(folder.resolve("leaf-1.avsc")) shouldBe "body of leaf 1"
   }
 
   it should "ignore a record of the manifest whose subject name leads outside the folder" in {

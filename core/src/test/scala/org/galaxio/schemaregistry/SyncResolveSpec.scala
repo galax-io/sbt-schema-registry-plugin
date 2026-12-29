@@ -64,7 +64,7 @@ class SyncResolveSpec extends AnyFlatSpec with Matchers with EitherValues with T
 
     sync(registry, RegistrySubject.pinned("a", 1), RegistrySubject.pinned("a", 2)).value
 
-    fileNames should contain allOf ("a-1.avsc", "a-2.avsc")
+    fileNames shouldBe Seq(".schema-registry", "a-1.avsc", "a-2.avsc")
     Files.readString(folder.resolve("a-2.avsc")) shouldBe "body of a 2"
   }
 
@@ -78,6 +78,14 @@ class SyncResolveSpec extends AnyFlatSpec with Matchers with EitherValues with T
     registry.calls should contain theSameElementsAs
       Seq(RegistryCall.Subjects, RegistryCall.Latest("users-a"), RegistryCall.Latest("users-b"))
     report.files.map(_.getFileName.toString) should contain theSameElementsAs Seq("users-a-1.avsc", "users-b-2.avsc")
+  }
+
+  it should "not take a subject whose name only starts with a match" in {
+    val registry = InMemoryRegistry(Seq(schema("users", 1), schema("users-value", 1)))
+
+    sync(registry, RegistrySubject.matching("users")).value
+
+    registry.calls should contain theSameElementsAs Seq(RegistryCall.Subjects, RegistryCall.Latest("users"))
   }
 
   it should "let an explicit entry override a pattern for the same subject" in {
