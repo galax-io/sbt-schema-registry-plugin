@@ -10,7 +10,7 @@ schemaRegistryAuth := sys.env.get("SCHEMA_REGISTRY_USER").map { user =>
 }
 ```
 
-A login written in an address (`https://user:password@host`) is taken out of the address and sent the same way, unless `schemaRegistryAuth` is set. Percent-encode `/`, `?`, `#` and `%` in it, and a `:` in the user name.
+A login written in an address (`https://user:password@host`) is taken out of the address and sent the same way, unless `schemaRegistryAuth` is set. Percent-encode `/`, `?`, `#` and `%` in it, and a `:` in the user name. An `@` anywhere else in an address is written `%40`, and spaces around an address are dropped.
 
 ## A private certificate authority or a client certificate
 
