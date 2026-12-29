@@ -42,17 +42,20 @@ object ClientSettings {
 
   private[schemaregistry] def holdsSecret(key: String): Boolean = Secret.exists(bare(key).contains)
 
-  private[schemaregistry] def withoutLogin(url: String): String =
-    url match {
-      case Address(scheme, _, rest) => scheme + rest
-      case _                        => url
+  /** An address in its parts: the scheme, the login when it has one and the rest, which holds no `@`. A password that was not
+    * percent-encoded can end the authority early and leave its tail in the rest, so such an address has no parts.
+    */
+  private def split(url: String): Option[(String, Option[String], String)] =
+    url.trim match {
+      case Address(scheme, login, rest) if !rest.contains('@') => Some((scheme, Option(login), rest))
+      case _                                                   => None
     }
 
+  private[schemaregistry] def withoutLogin(url: String): String =
+    split(url).fold(url) { case (scheme, _, rest) => scheme + rest }
+
   private[schemaregistry] def masked(url: String): String =
-    url match {
-      case Address(scheme, login, rest) => Option(login).fold(url)(_ => s"$scheme***@$rest")
-      case _                            => "***"
-    }
+    split(url).fold("***") { case (scheme, login, rest) => scheme + login.fold("")(_ => "***@") + rest }
 
   def from(
       urls: Seq[String],
@@ -104,13 +107,9 @@ object ClientSettings {
   private def address(url: String): Either[String, (String, Option[Login])] = {
     val refused = "an address of schemaRegistryUrls cannot be read: percent-encode the login in it"
 
-    url match {
-      case Address(scheme, userInfo, rest) =>
-        Option(userInfo) match {
-          case None        => Right((scheme + rest, None))
-          case Some(found) => login(found).toRight(refused).map(read => (scheme + rest, Some(read)))
-        }
-      case _                               => Left(refused)
+    split(url).toRight(refused).flatMap {
+      case (scheme, None, rest)        => Right((scheme + rest, None))
+      case (scheme, Some(found), rest) => login(found).toRight(refused).map(read => (scheme + rest, Some(read)))
     }
   }
 

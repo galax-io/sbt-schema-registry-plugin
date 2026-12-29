@@ -135,6 +135,22 @@ class ClientSettingsSpec extends AnyFlatSpec with Matchers with EitherValues {
     (error should not).include("pa/ss")
   }
 
+  "An address" should "be taken without the spaces around it" in {
+    val settings = read(urls = Seq(" http://a:pass-word@first:8081 ", s"$second\t")).value
+
+    settings.urls shouldBe Seq(first, second)
+    userInfo(settings) shouldBe sent("a:pass-word")
+  }
+
+  it should "be refused, not repeated, when a password was not percent-encoded and still reads as a port and a path" in {
+    Seq("http://a:/pass-word@first:8081", "http://a:12/pass-word@first:8081").foreach { url =>
+      val error = read(urls = Seq(url)).left.value
+
+      error should include("percent-encode")
+      (error should not).include("pass-word")
+    }
+  }
+
   "A secret" should "be starred in a message, a password from an address both as written and decoded" in {
     val settings = read(urls = Seq("http://alice:url%20word@first:8081")).value
 

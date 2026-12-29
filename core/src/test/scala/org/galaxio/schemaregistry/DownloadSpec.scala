@@ -85,4 +85,15 @@ class DownloadSpec extends AnyFlatSpec with Matchers with EitherValues with Temp
     (text should not).include("alice")
     Seq("***", "127.0.0.1:2", "proxy-name", "orders-value").foreach(plain => text should include(plain))
   }
+
+  it should "hold no password of an address, however the address is written" in {
+    val addresses = Seq(
+      " http://a:pass-word@127.0.0.1:1",
+      "http://a:/pass-word@127.0.0.1:1",
+      "http://a:12/pass-word@127.0.0.1:1",
+      "a:pass-word@127.0.0.1:1 ",
+    )
+
+    (config.copy(urls = addresses).toString should not).include("pass-word")
+  }
 }
