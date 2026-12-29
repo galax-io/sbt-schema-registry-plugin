@@ -27,7 +27,7 @@ final class ConfluentRegistry(settings: ClientSettings) extends Registry {
     asked(s"reading the latest version of $subject")(rest.getLatestVersion(subject)).flatMap(ConfluentRegistry.toSchema)
 
   def subjects(): Either[RegistryError, Seq[String]] =
-    asked("listing the subjects")(rest.getAllSubjects()).map(_.asScala.toSeq)
+    asked("listing the subjects")(rest.getAllSubjects()).flatMap(ConfluentRegistry.toSubjects)
 
   def close(): Unit = configured.fold(rest.close())(_.close())
 
@@ -52,11 +52,21 @@ object ConfluentRegistry {
     }
   }
 
-  private[confluent] def toSchema(answer: RestSchema): Either[RegistryError, Schema] = {
-    val referred = Option(answer.getReferences).fold(Seq.empty)(_.asScala.toSeq).map { of =>
-      Option(of.getSubject).zip(Option(of.getVersion)).map { case (subject, version) =>
-        SubjectVersion(subject, version.intValue)
-      }
+  private val incomplete = RegistryError.Permanent("the registry gave an incomplete answer")
+
+  private[confluent] def toSubjects(answer: java.util.List[String]): Either[RegistryError, Seq[String]] =
+    Option(answer).map(_.asScala.toSeq).filter(_.forall(Option(_).isDefined)).toRight(incomplete)
+
+  private[confluent] def toSchema(answer: RestSchema): Either[RegistryError, Schema] =
+    Option(answer).toRight(incomplete).flatMap(read)
+
+  private def read(answer: RestSchema): Either[RegistryError, Schema] = {
+    val referred = Option(answer.getReferences).fold(Seq.empty)(_.asScala.toSeq).map { reference =>
+      for {
+        of      <- Option(reference)
+        subject <- Option(of.getSubject)
+        version <- Option(of.getVersion)
+      } yield SubjectVersion(subject, version.intValue)
     }
     val whole    = for {
       subject <- Option(answer.getSubject)
@@ -66,8 +76,8 @@ object ConfluentRegistry {
     } yield (subject, version.intValue, body)
 
     for {
-      read                    <- whole.toRight(RegistryError.Permanent("the registry gave an incomplete answer"))
-      (subject, version, body) = read
+      parts                   <- whole.toRight(incomplete)
+      (subject, version, body) = parts
       kind                    <- SchemaKind
                                    .fromRegistry(Option(answer.getSchemaType))
                                    .left

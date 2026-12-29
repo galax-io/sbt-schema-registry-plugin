@@ -2,7 +2,7 @@ package org.galaxio.schemaregistry
 package confluent
 
 import com.fasterxml.jackson.core.{JsonParseException, JsonParser}
-import io.confluent.kafka.schemaregistry.client.rest.entities.Schema as RestSchema
+import io.confluent.kafka.schemaregistry.client.rest.entities.{Schema as RestSchema, SchemaReference}
 import io.confluent.kafka.schemaregistry.client.rest.exceptions.RestClientException
 import org.apache.hc.core5.http.NoHttpResponseException
 import org.scalatest.flatspec.AnyFlatSpec
@@ -62,15 +62,23 @@ class ErrorMappingSpec extends AnyFlatSpec with Matchers {
   }
 
   "An answer without a subject, a version or a schema" should "be an error, not an exception" in {
+    def answer(subject: String, version: Integer, body: String, references: java.util.List[SchemaReference]) =
+      new RestSchema(subject, version, Integer.valueOf(1), "AVRO", references, body)
+
+    val none    = java.util.Collections.emptyList[SchemaReference]()
     val answers = Seq(
-      new RestSchema(null, Integer.valueOf(1), Integer.valueOf(1), "AVRO", java.util.Collections.emptyList(), "{}"),
-      new RestSchema("s", null, Integer.valueOf(1), "AVRO", java.util.Collections.emptyList(), "{}"),
-      new RestSchema("s", Integer.valueOf(1), Integer.valueOf(1), "AVRO", java.util.Collections.emptyList(), null),
+      None.orNull,
+      answer(None.orNull, 1, "{}", none),
+      answer("s", None.orNull, "{}", none),
+      answer("s", 1, None.orNull, none),
+      answer("s", 1, "{}", java.util.Collections.singletonList(None.orNull)),
+      answer("s", 1, "{}", java.util.Collections.singletonList(new SchemaReference("n", None.orNull, Integer.valueOf(1)))),
     )
 
     answers.map(ConfluentRegistry.toSchema).foreach {
       case Left(RegistryError.Permanent(message)) => message should include("incomplete")
       case other                                  => fail(s"not a permanent error: $other")
     }
+    ConfluentRegistry.toSubjects(None.orNull).left.map(_.message) shouldBe Left("the registry gave an incomplete answer")
   }
 }

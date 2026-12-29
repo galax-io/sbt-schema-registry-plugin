@@ -118,9 +118,9 @@ class DownloadSpec extends AnyFlatSpec with Matchers with EitherValues with Temp
       val address = s"http://127.0.0.1:${silent.getLocalPort}"
       val started = System.nanoTime()
 
-      refused(config.copy(urls = Seq(address), timeout = 1.second, retries = 10)) should include("orders-value")
+      refused(config.copy(urls = Seq(address), timeout = 3.seconds, retries = 10)) should include("orders-value")
 
-      (System.nanoTime() - started).nanos should be < 3.seconds
+      (System.nanoTime() - started).nanos should be < 5.seconds
     }
   }
 
@@ -145,6 +145,8 @@ class DownloadSpec extends AnyFlatSpec with Matchers with EitherValues with Temp
     val pinned  = config.copy(subjects = Seq(RegistrySubject.pinned("orders-value", 1)))
 
     Download.run(pinned).value.files shouldBe Seq(folder.resolve("orders-value-1.avsc"))
+    Download.run(pinned.copy(urls = Seq("http://al:word@127.0.0.1:1/"))).value.files shouldBe
+      Seq(folder.resolve("orders-value-1.avsc"))
     refused(pinned.copy(urls = Seq("http://127.0.0.1:2"))) should include("orders-value")
   }
 }
