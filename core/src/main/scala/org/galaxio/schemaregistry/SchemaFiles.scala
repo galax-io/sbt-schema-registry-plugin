@@ -17,8 +17,13 @@ private object SchemaFiles {
       .map(name => SyncError(s"$name does not name a file of the folder $folder"))
       .toLeft(())
 
+  /** Whether the name is, as it is written, the name of a file directly in the folder. */
   def liesIn(folder: Path, name: String): Boolean =
-    Try(folder.resolve(name).normalize.getParent == folder.normalize).getOrElse(false)
+    Try {
+      val base = folder.toAbsolutePath.normalize
+      val file = base.resolve(name).normalize
+      file.getParent == base && file.getFileName.toString == name
+    }.getOrElse(false)
 
   /** Refuses names that some file systems would take for one file, between themselves or with a file of the folder. */
   def distinct(folder: Path, names: Seq[String]): Either[SyncError, Unit] = {

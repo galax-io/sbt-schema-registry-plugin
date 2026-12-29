@@ -7,8 +7,8 @@ import org.scalatest.matchers.should.Matchers
 import java.net.{StandardProtocolFamily, UnixDomainSocketAddress}
 import java.nio.channels.ServerSocketChannel
 import java.nio.charset.StandardCharsets.UTF_8
-import java.nio.file.Files
 import java.nio.file.attribute.FileTime
+import java.nio.file.{Files, Paths}
 import scala.util.Using
 
 class SyncSafetySpec extends AnyFlatSpec with Matchers with EitherValues with TempFolder {
@@ -50,22 +50,6 @@ class SyncSafetySpec extends AnyFlatSpec with Matchers with EitherValues with Te
     escaped shouldBe false
     files shouldBe Seq("orders-1.avsc", "users-1.avsc").map(name => Seq(folder.resolve(name)))
     fileNames shouldBe Seq(".schema-registry", "orders-1.avsc", "users-1.avsc")
-  }
-
-  "A file name" should "be refused when it does not name a file directly in the folder" in {
-    SchemaFiles.inside(folder, Seq("orders-1.avsc", ":.ctx:orders-1.avsc")) shouldBe Right(())
-    Seq("../orders-1.avsc", "a/orders-1.avsc", "/tmp/orders-1.avsc", "orders\u0000-1.avsc").foreach { name =>
-      SchemaFiles.inside(folder, Seq(name)).left.value.message should include(folder.toString)
-    }
-  }
-
-  "A file that cannot be read" should "end the download with an error, not an exception" in {
-    Using.resource(ServerSocketChannel.open(StandardProtocolFamily.UNIX)) { socket =>
-      socket.bind(UnixDomainSocketAddress.of(folder.resolve("leaf-1.avsc")))
-
-      download(InMemoryRegistry(rootAndLeaf), RegistrySubject.pinned("root", 1)).left.value.message should
-        include(folder.toString)
-    }
   }
 
   it should "refuse file names that differ only in the case or in the form of a letter" in {
@@ -228,5 +212,44 @@ class SyncSafetySpec extends AnyFlatSpec with Matchers with EitherValues with Te
       Sync(Seq(RegistrySubject.pinned("leaf", 1)), taken, false, 1, "http://registry", InMemoryRegistry(rootAndLeaf))
 
     answer.left.value.message should include(taken.toString)
+  }
+
+  "A file name" should "be refused when it is not the whole name of a file directly in the folder" in {
+    SchemaFiles.inside(folder, Seq("orders-1.avsc", ":.ctx:orders-1.avsc")) shouldBe Right(())
+    Seq(
+      "../orders-1.avsc",
+      "a/orders-1.avsc",
+      "/tmp/orders-1.avsc",
+      "orders\u0000-1.avsc",
+      "./orders-1.avsc",
+      "a/../orders-1.avsc",
+      "orders-1.avsc/",
+    ).foreach { name =>
+      SchemaFiles.inside(folder, Seq(name)).left.value.message should include(folder.toString)
+    }
+  }
+
+  it should "be accepted in a folder that is written from the current one" in {
+    Seq(".", "", "a/..").foreach { written =>
+      SchemaFiles.inside(Paths.get(written), Seq("orders-1.avsc")) shouldBe Right(())
+    }
+  }
+
+  "A file that cannot be read" should "end the download with an error, not an exception" in {
+    val short = Files.createTempDirectory(Paths.get("/tmp"), "s")
+    val file  = short.resolve("leaf-1.avsc")
+    try
+      Using.resource(ServerSocketChannel.open(StandardProtocolFamily.UNIX)) { socket =>
+        socket.bind(UnixDomainSocketAddress.of(file))
+
+        val registry = InMemoryRegistry(rootAndLeaf)
+        val answer   = Sync(Seq(RegistrySubject.pinned("root", 1)), short, false, 1, "http://registry", registry)
+
+        answer.left.value.message should include(short.toString)
+      }
+    finally {
+      Files.deleteIfExists(file)
+      Files.delete(short)
+    }
   }
 }
