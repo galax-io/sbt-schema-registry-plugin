@@ -6,7 +6,7 @@ def subject(part: String): String = Scenario.subject(part)
 schemaRegistryUrls     := Seq(Scenario.proxy.url)
 schemaRegistrySubjects := Seq(RegistrySubject.matching(subject("users-.*")), RegistrySubject.matching(subject("users-b.*")))
 
-seed := {
+seed := Def.uncached {
   Scenario.register(subject("users-a"), "AVRO", Scenario.record("A"))
   Scenario.register(subject("users-b"), "AVRO", Scenario.record("B"))
   Scenario.register(
@@ -18,7 +18,7 @@ seed := {
   Scenario.register(s"other-${subject("users-c")}", "AVRO", Scenario.record("C"))
 }
 
-check := {
+check := Def.uncached {
   Scenario.expect(
     "files",
     Scenario.files(schemaRegistryTargetFolder.value),

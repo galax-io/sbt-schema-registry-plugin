@@ -1,0 +1,9 @@
+> seed
+> schemaRegistryDownload
+> down
+> schemaRegistryDownload
+> unreachable
+> up
+> damage
+> schemaRegistryDownload
+> restored

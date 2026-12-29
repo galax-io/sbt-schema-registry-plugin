@@ -15,6 +15,7 @@ object SchemaRegistryPlugin extends AutoPlugin {
     val schemaRegistrySubjects: SettingKey[Seq[RegistrySubject]] = settingKey("The schemas to download")
     val schemaRegistryTargetFolder: SettingKey[File]             = settingKey("The folder the schema files are written to")
     val schemaRegistryDownload: TaskKey[Unit]                    = taskKey("Downloads the schemas and their references")
+    val schemaRegistrySchemaFiles: TaskKey[Seq[File]]            = taskKey("The schema files, downloading the missing ones")
   }
 
   import autoImport.*
@@ -23,7 +24,7 @@ object SchemaRegistryPlugin extends AutoPlugin {
     schemaRegistryUrls         := Seq("http://localhost:8081"),
     schemaRegistrySubjects     := Seq.empty,
     schemaRegistryTargetFolder := target.value / "schemas",
-    schemaRegistryDownload     := Def.uncached {
+    schemaRegistrySchemaFiles  := Def.uncached {
       val log    = streams.value.log
       val config = DownloadConfig(
         schemaRegistryUrls.value,
@@ -35,7 +36,11 @@ object SchemaRegistryPlugin extends AutoPlugin {
         case Right(report) =>
           report.warnings.foreach(warning => log.warn(warning))
           log.info(s"${report.files.size} schema files in ${config.targetFolder}")
+          report.files.map(_.toFile)
       }
+    },
+    schemaRegistryDownload     := Def.uncached {
+      val _ = schemaRegistrySchemaFiles.value
     },
   )
 }

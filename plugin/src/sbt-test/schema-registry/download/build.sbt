@@ -8,7 +8,7 @@ def node(index: Int): String = Scenario.subject(s"node-$index")
 lazy val small = project.settings(
   schemaRegistryUrls     := Seq(Scenario.proxy.url),
   schemaRegistrySubjects := Seq(RegistrySubject.pinned(Scenario.subject("root"), 1)),
-  check                  := {
+  check                  := Def.uncached {
     Scenario.expect(
       "files",
       Scenario.files(schemaRegistryTargetFolder.value),
@@ -22,7 +22,7 @@ lazy val small = project.settings(
 lazy val big = project.settings(
   schemaRegistryUrls     := Seq(Scenario.proxy.url),
   schemaRegistrySubjects := Seq(RegistrySubject.pinned(node(0), 1)),
-  check                  := {
+  check                  := Def.uncached {
     Scenario.expect("files", Scenario.files(schemaRegistryTargetFolder.value).size, size)
     Scenario.expect("schema requests", Scenario.schemaRequests, size)
     Scenario.proxy.reset()
@@ -30,7 +30,7 @@ lazy val big = project.settings(
 )
 
 lazy val root = (project in file(".")).settings(
-  seed := {
+  seed := Def.uncached {
     Seq("left", "right").foreach(name => Scenario.register(Scenario.subject(name), "AVRO", Scenario.record(name.capitalize)))
     Scenario.register(
       Scenario.subject("root"),

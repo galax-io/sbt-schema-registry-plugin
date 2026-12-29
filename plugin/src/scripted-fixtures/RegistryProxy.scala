@@ -2,6 +2,7 @@ import com.sun.net.httpserver.{HttpExchange, HttpServer}
 
 import java.net.http.{HttpClient, HttpRequest, HttpResponse}
 import java.net.{InetSocketAddress, URI}
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.{ConcurrentLinkedQueue, Executors}
 import scala.jdk.CollectionConverters.*
 
@@ -9,6 +10,7 @@ import scala.jdk.CollectionConverters.*
 final class RegistryProxy(target: String) {
 
   private val seen    = new ConcurrentLinkedQueue[String]
+  private val broken  = new AtomicBoolean(false)
   private val forward = HttpClient.newHttpClient()
   private val workers = Executors.newCachedThreadPool { (work: Runnable) =>
     val thread = new Thread(work)
@@ -34,8 +36,17 @@ final class RegistryProxy(target: String) {
 
   def reset(): Unit = seen.clear()
 
+  /** Answers every request with `503` until `restore`, as a registry that is down. */
+  def cut(): Unit = broken.set(true)
+
+  def restore(): Unit = broken.set(false)
+
   private def answer(exchange: HttpExchange): Unit = {
     seen.add(exchange.getRequestURI.getPath)
+    if (broken.get) exchange.sendResponseHeaders(503, -1L) else relay(exchange)
+  }
+
+  private def relay(exchange: HttpExchange): Unit = {
     val request  = HttpRequest
       .newBuilder(URI.create(target + exchange.getRequestURI.toString))
       .method(exchange.getRequestMethod, HttpRequest.BodyPublishers.ofByteArray(exchange.getRequestBody.readAllBytes()))
