@@ -1,82 +1,93 @@
 [![CI](https://github.com/galax-io/sbt-schema-registry-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/galax-io/sbt-schema-registry-plugin/actions/workflows/ci.yml)
-[![Maven Central](https://img.shields.io/maven-central/v/org.galaxio/sbt-schema-registry-plugin_2.12_1.0.svg)](https://central.sonatype.com/artifact/org.galaxio/sbt-schema-registry-plugin)
+[![Maven Central](https://img.shields.io/maven-central/v/org.galaxio/sbt-schema-registry-plugin_sbt2_3.svg)](https://central.sonatype.com/artifact/org.galaxio/sbt-schema-registry-plugin_sbt2_3)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Scala Steward badge](https://img.shields.io/badge/Scala_Steward-helping-blue.svg?style=flat&logo=data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAA4AAAAQCAMAAAARSr4IAAAAVFBMVEUAAACHjojlOy5NWlrKzcYRKjGFjIbp293YycuLa3pYY2LSqql4f3pCUFTgSjNodYRmcXUsPD/NTTbjRS+2jomhgnzNc223cGvZS0HaSD0XLjbaSjElhIr+AAAAAXRSTlMAQObYZgAAAHlJREFUCNdNyosOwyAIhWHAQS1Vt7a77/3fcxxdmv0xwmckutAR1nkm4ggbyEcg/wWmlGLDAA3oL50xi6fk5ffZ3E2E3QfZDCcCN2YtbEWZt+Drc6u6rlqv7Uk0LdKqqr5rk2UCRXOk0vmQKGfc94nOJyQjouF9H/wCc9gECEYfONoAAAAASUVORK5CYII=)](https://scala-steward.org)
 
 # SBT Schema Registry Plugin
 
-sbt plugin for managing Avro, Protobuf, and JSON schemas with Confluent Schema Registry. Provides tasks to download schemas (`schemaRegistryDownload`), register local schemas (`schemaRegistryRegister`), test compatibility (`schemaRegistryTestCompatibility`), and inspect subjects (`schemaRegistryListSubjects`).
+An sbt 2 plugin that downloads Avro, Protobuf and JSON Schema definitions from a Confluent Schema Registry, with everything they refer to.
+
+This branch is version 2, which is being built: it downloads. Registration, the compatibility check and the listing of subjects come in later 2.x releases. Until then use 1.x for them, on its `release/1.*` branches.
 
 ## Installation
 
-Add the Confluent resolver and plugin to `project/plugins.sbt`:
+In `project/plugins.sbt`:
 
-```sbt
-resolvers ++= Seq(
-  "Confluent" at "https://packages.confluent.io/maven/",
-)
+```scala
+resolvers += "Confluent" at "https://packages.confluent.io/maven/"
 
 addSbtPlugin("org.galaxio" % "sbt-schema-registry-plugin" % "<plugin-version>")
 ```
 
-## Compatibility
+Version 2 needs sbt 2.0.0 or later and Java 17 or later.
 
-| sbt version | Plugin Scala version | Plugin artifact                       |
-|-------------|----------------------|---------------------------------------|
-| 1.x         | 2.12.21              | `sbt-schema-registry-plugin_2.12_1.0` |
-| 2.x         | 3.8.4                | `sbt-schema-registry-plugin_sbt2_3`   |
+## Quick start
 
-The plugin is cross-built for both sbt major lines, matching sbt's own Scala version—Scala 2.12 for sbt 1.x, Scala 3 for sbt 2.x. It does **not** depend on your application's Scala version (Scala 2.12, 2.13, or 3 projects all use the artifact matching their sbt version).
+In `build.sbt`:
 
-## Quick Start
-
-Configure the registry URL and subjects in `build.sbt`:
-
-```sbt
-import org.galaxio.avro.RegistrySubject
-
-lazy val root = (project in file("."))
-  .settings(
-    schemaRegistryUrl := "http://localhost:8081",
-    schemaRegistrySubjects ++= Seq(
-      RegistrySubject("order-value", 2),
-      RegistrySubject.latest("user-value"),
-    ),
-  )
+```scala
+schemaRegistryUrls     := Seq("http://localhost:8081")
+schemaRegistrySubjects := Seq(
+  RegistrySubject.pinned("orders-value", 3),
+  RegistrySubject.latest("payments-value"),
+  RegistrySubject.matching("users-.*"),
+)
 ```
-
-Run the download task:
 
 ```bash
-sbt "Compile / schemaRegistryDownload"
+sbt schemaRegistryDownload
 ```
 
-Schemas are written to `schemaRegistryTargetFolder` (default: `src/main/avro`) as `<subject>-<version>.<ext>` (`.avsc`, `.proto`, or `.json`).
+The files are written to `target/.../schemas` as `<subject>-<version>.avsc`, `.proto` or `.json`.
+
+## Migration from 1.x
+
+| 1.x | 2.0 |
+|---|---|
+| sbt 1.x and 2.x | sbt 2.x only |
+| `import org.galaxio.avro.*` | nothing to import: the types are imported by the plugin |
+| `schemaRegistryUrl` (one string, addresses separated by commas) | `schemaRegistryUrls` (a `Seq`) |
+| `schemaRegistrySubjects` with `RegistrySubject("orders-value", 3)` | `RegistrySubject.pinned("orders-value", 3)` |
+| `RegistrySubject.latest("orders-value")` | the same |
+| `schemaRegistrySubjectPatterns` | `RegistrySubject.matching("users-.*")` in `schemaRegistrySubjects` |
+| `schemaRegistryTargetFolder`, `src/main/avro` by default | the same key, `schemas` under `target` by default |
+| `schemaRegistryResolveReferences` | removed: references are always followed |
+| `schemaRegistryIncremental` | removed: unchanged files are never read again |
+| `schemaRegistryCacheSize` | removed |
+| `schemaRegistryAuth`, `schemaRegistryProperties`, `schemaRegistryParallelism`, `schemaRegistryRetries` | the same |
+| none | `schemaRegistryTimeout`, `schemaRegistryCleanup`, `schemaRegistrySchemaFiles` |
+| `Compile / schemaRegistryDownload` | `schemaRegistryDownload`; scoped keys come in a later release |
+| `schemaRegistryRegistrations`, `schemaRegistryRegister`, `schemaRegistryTestCompatibility` | later 2.x release |
+| `schemaRegistryListSubjects`, `schemaRegistrySubjectFilter` | later 2.x release |
+
+`schemaRegistryTimeout` is a `FiniteDuration`; add `import scala.concurrent.duration.*` to `build.sbt` to write `30.seconds`.
+
+To keep the files where 1.x wrote them:
+
+```scala
+schemaRegistryTargetFolder := sourceDirectory.value / "main" / "avro"
+```
+
+Files that 1.x left there are not the plugin's own for version 2: a file with the same content is kept, a file with other content stops the download.
 
 ## Documentation
 
-Full documentation lives under [docs/](docs/README.md), organized into four sections:
-
-- **[Tutorials](docs/tutorials/README.md)** — a step-by-step introductory lesson for registering, checking, and downloading your first Avro schema.
-- **[How-to Guides](docs/how-to/README.md)** — task-oriented recipes for build lifecycle hooks, Protobuf/JSON Schema registration, Basic Auth/TLS configuration, and subject discovery.
-- **[Reference](docs/reference/README.md)** — exact specifications of all sbt keys, Scala domain types, error models, cache manifest format, and dependency coordinates.
-- **[Explanation](docs/explanation/README.md)** — architectural context and design rationale behind the download pipeline, SHA-256 incremental caching, and sbt 1.x/2.x cross-building.
+- [Getting started](docs/tutorials/getting-started.md)
+- How-to: [use the schemas in a build](docs/how-to/use-schemas-in-build.md), [connect to a secured registry](docs/how-to/connect-secured-registry.md)
+- Reference: [sbt keys](docs/reference/sbt-keys.md), [files of the target folder](docs/reference/files.md)
+- [How a download works](docs/explanation/download.md)
 
 ## Contributing
 
 ```bash
-sbt +compile +test                                                # unit tests on both axes
-sbt sbtSchemaRegistryPlugin/test                                  # sbt 2 / Scala 3 alone
-sbt sbtSchemaRegistryPlugin2_12/test                              # sbt 1 / Scala 2.12 alone
-sbt it/test it2_12/test                                           # integration on both axes; needs Docker
-sbt sbtSchemaRegistryPlugin2_12/scripted                          # end to end on sbt 1, every fixture
-sbt "sbtSchemaRegistryPlugin/scripted schema-registry/<fixture>"  # end to end on sbt 2, one fixture
-sbt sbtSchemaRegistryPlugin/mimaReportBinaryIssues sbtSchemaRegistryPlugin2_12/mimaReportBinaryIssues
-rc=0; for t in scripts/*_test.sh .githooks/*_test.sh; do bash "$t" || rc=1; done; [ "$rc" = 0 ]   # the shell suites
-scripts/test-sbt-upgrade-parity-scope.sh                          # scope rule of the sbt upgrade parity gate
+sbt testFull                                                     # unit tests
+sbt it/testFull                                                  # against a real registry; needs Docker
+scripts/registry.sh up && sbt scripted; scripts/registry.sh down # end to end
+sbt "scripted schema-registry/<scenario>"                        # one scenario, with the registry up
+sbt benchmarks/Jmh/run                                           # JMH benchmarks
+sbt "scalafixAll --check" scalafmtCheckAll                       # lint and format
+for t in scripts/*_test.sh .githooks/*_test.sh scripts/test-sbt-upgrade-parity-scope.sh; do bash "$t" || exit 1; done
 ```
-
-On sbt 2 skip the fixtures of plugins that exist for sbt 1 alone, such as `download-success`.
 
 Turn the hooks on once per clone: `brew install lefthook sbt shfmt`, then `scripts/install-hooks.sh`. The commit hook runs the jobs of `lefthook.yml`, and CI checks the same.
 

@@ -1,9 +1,5 @@
 # sbt-schema-registry-plugin Constitution
 
-Until the 2.0 code replaces it, `main` holds the 1.x code, built for sbt 1.x and sbt 2.x, and CI
-tests both builds. Principle II, and what principles III, V, VI and VII say about builds, compiler
-flags, test commands and benchmarks, describe the 2.0 code.
-
 ## Core Principles
 
 ### I. Backward Compatibility
@@ -76,7 +72,7 @@ automated publishing via `sbt-ci-release`. Version numbers MUST NOT be
 reused. Release tags MUST NOT be deleted after deployment starts. Patch
 releases cherry-pick fixes from `main` onto release branches.
 
-Once `main` no longer holds the 1.x code, a 1.x fix MUST be made on its release branch by a pull
+A 1.x fix MUST be made on its release branch by a pull
 request into it. After 2.0.0 is released, 1.x MUST receive only security and crash fixes.
 
 Every minor version has its own `release/X.Y.0` branch, named by its
@@ -142,4 +138,4 @@ time.
   added or materially expanded; PATCH — wording with no change of meaning.
 - A plan's Constitution Check names only the principles the change touches.
 
-**Version**: 3.0.0 | **Ratified**: 2026-06-14 | **Last Amended**: 2026-12-29
+**Version**: 3.0.1 | **Ratified**: 2026-06-14 | **Last Amended**: 2026-12-29
