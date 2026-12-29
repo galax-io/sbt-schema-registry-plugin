@@ -1,9 +1,9 @@
 package org.galaxio.schemaregistry
 
+import java.io.{IOException, UncheckedIOException}
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.Path
 import java.util.regex.Pattern
-import scala.util.Try
 
 /** Why a download did not happen. The message holds no secret. */
 final case class SyncError(message: String)
@@ -32,6 +32,20 @@ object Sync {
       parallelism: Int,
       identity: String,
       registry: Registry,
+  ): Either[SyncError, SyncReport] =
+    try brought(subjects, folder, cleanup, parallelism, identity, registry)
+    catch {
+      case failed @ (_: IOException | _: UncheckedIOException) =>
+        Left(SyncError(s"the folder $folder cannot be used: $failed"))
+    }
+
+  private def brought(
+      subjects: Seq[RegistrySubject],
+      folder: Path,
+      cleanup: Boolean,
+      parallelism: Int,
+      identity: String,
+      registry: Registry,
   ): Either[SyncError, SyncReport] = {
     val named    = subjects.collect { case RegistrySubject.Latest(name) => name }
     val pinned   = subjects.collect { case RegistrySubject.Pinned(name, version) => SubjectVersion(name, version) }
@@ -43,22 +57,22 @@ object Sync {
       .map(entry => SubjectVersion(entry.subject, entry.version) -> entry)
       .toMap
     for {
-      listed  <- registryNames(subjects, registry)
-      names    = (named ++ matched(subjects, listed)).distinct
-      _       <- usable(names ++ pinned.map(_.subject))
-      newest  <- readAll(names, parallelism) { name =>
-                   registry.latest(name).map(answer => fetched(SubjectVersion(name, answer.version), answer))
-                 }
-      others  <-
+      listed <- registryNames(subjects, registry)
+      names   = (named ++ matched(subjects, listed)).distinct
+      _      <- usable(names ++ pinned.map(_.subject))
+      newest <- readAll(names, parallelism) { name =>
+                  registry.latest(name).map(answer => fetched(SubjectVersion(name, answer.version), answer))
+                }
+      others <-
         resolve(pinned ++ newest.flatMap(_.references), newest.map(_.key).toSet, parallelism) { key =>
           cache.get(key).fold(registry.version(key.subject, key.version).map(fetched(key, _)))(entry => Right(cached(entry)))
         }
-      needed   = (newest ++ others).sortBy(_.fileName)
-      _       <- SchemaFiles.distinct(folder, needed.map(_.fileName))
-      _       <- SchemaFiles.plain(folder, needed)
-      _       <- SchemaFiles.free(folder, needed, owned)
-      written <- Try(SchemaFiles.write(folder, identity, needed, entries, cleanup)).toEither.left
-                   .map(failed => SyncError(s"the folder $folder cannot be written: $failed"))
+      needed  = (newest ++ others).sortBy(_.fileName)
+      _      <- SchemaFiles.inside(folder, needed.map(_.fileName))
+      _      <- SchemaFiles.distinct(folder, needed.map(_.fileName))
+      _      <- SchemaFiles.plain(folder, needed)
+      _      <- SchemaFiles.free(folder, needed, owned)
+      written = SchemaFiles.write(folder, identity, needed, entries, cleanup)
     } yield SyncReport(written._1, warnings(subjects, listed) ++ recorded.warnings ++ written._2)
   }
 
