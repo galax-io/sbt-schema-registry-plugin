@@ -1,5 +1,8 @@
 # sbt-schema-registry-plugin Constitution
 
+Until the 2.0 code replaces it, `main` holds the 1.x code, built for sbt 1.x and sbt 2.x, and CI
+tests both builds. Principles II, VI and VII describe the 2.0 code.
+
 ## Core Principles
 
 ### I. Backward Compatibility
@@ -15,7 +18,7 @@ types, and observable behavior unchanged. A new axis only adds a new artifact.
 Rationale: This is a published sbt plugin consumed by external users.
 Unexpected breakage erodes trust and blocks downstream builds.
 
-### II. Single Responsibility Architecture
+### II. Modular Architecture and Safe Behavior
 
 Each module MUST own one responsibility and offer an interface much smaller than what it hides.
 The core MUST NOT depend on sbt. Confluent client types MUST NOT appear outside the registry
@@ -24,7 +27,7 @@ Complexity beyond a single responsibility MUST be justified with a documented ra
 
 - Only transient failures (network errors, HTTP `429` and `5xx`) MAY be retried; a retried write
   MUST first check what the registry has already done.
-- Credentials MUST NOT appear in logs, error messages or `toString`.
+- Secrets MUST NOT appear in logs, error messages or `toString`.
 - The plugin MUST NOT write outside its target folders or delete a file it did not create.
 - The public API MUST NOT expose Kafka or Gatling types.
 
@@ -113,9 +116,6 @@ prevent gradual quality erosion; scoping the unavoidable suppressions keeps the 
 - A new dependency or a major upgrade MUST be approved before it is added.
 - The versions `scala3` and `sbt2` are bumped by hand and pinned exactly, never `<latest>`
   or a snapshot; `scala3` MUST match the Scala version the targeted sbt 2.x ships.
-
-Until the 2.0 code replaces it, `main` holds the 1.x code, built for sbt 1.x and sbt 2.x, and CI
-tests both builds.
 
 Rationale: these decide what a consumer's build can resolve and run; a version or dependency that
 moves unnoticed changes the published artifacts.
