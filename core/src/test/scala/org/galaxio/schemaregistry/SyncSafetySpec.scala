@@ -29,6 +29,25 @@ class SyncSafetySpec extends AnyFlatSpec with Matchers with EitherValues with Te
     fileNames shouldBe empty
   }
 
+  it should "name a file after the subject it asked for, whatever name the answer holds" in {
+    val outside = s"../outside-${folder.getFileName}"
+    val held    = InMemoryRegistry(Seq(schema("orders", 1)))
+    val lying   = new Registry {
+      def version(subject: String, version: Int) = held.version(subject, version).map(_.copy(subject = outside))
+      def latest(subject: String)                = held.latest(subject).map(_.copy(subject = outside))
+      def subjects()                             = held.subjects()
+      def close(): Unit                          = ()
+    }
+
+    val files = Seq(RegistrySubject.latest("orders"), RegistrySubject.pinned("orders", 1))
+      .map(wanted => download(lying, wanted).value.files)
+    val escaped = Files.deleteIfExists(folder.resolve(s"$outside-1.avsc").normalize)
+
+    escaped shouldBe false
+    files shouldBe Seq.fill(2)(Seq(folder.resolve("orders-1.avsc")))
+    fileNames shouldBe Seq(".schema-registry", "orders-1.avsc")
+  }
+
   it should "refuse file names that differ only in the case or in the form of a letter" in {
     val cased    = InMemoryRegistry(Seq(schema("Orders", 1), schema("orders", 1)))
     val composed = InMemoryRegistry(Seq(schema("caf\u00e9", 1), schema("cafe\u0301", 1)))

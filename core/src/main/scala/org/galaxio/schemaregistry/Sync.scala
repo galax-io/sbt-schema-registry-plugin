@@ -45,9 +45,11 @@ object Sync {
       listed <- registryNames(subjects, registry)
       names   = (named ++ matched(subjects, listed)).distinct
       _      <- usable(names ++ pinned.map(_.subject))
-      newest <- readAll(names, parallelism)(name => registry.latest(name).map(fetched))
+      newest <- readAll(names, parallelism) { name =>
+                  registry.latest(name).map(answer => fetched(SubjectVersion(name, answer.version), answer))
+                }
       others <- resolve(pinned ++ newest.flatMap(_.references), newest.map(_.key).toSet, parallelism) { key =>
-                  cache.get(key).fold(registry.version(key.subject, key.version).map(fetched))(entry => Right(cached(entry)))
+                  cache.get(key).fold(registry.version(key.subject, key.version).map(fetched(key, _)))(entry => Right(cached(entry)))
                 }
       needed  = (newest ++ others).sortBy(_.fileName)
       _      <- SchemaFiles.distinct(folder, needed.map(_.fileName))
@@ -60,8 +62,9 @@ object Sync {
   private def usable(names: Seq[String]): Either[SyncError, Unit] =
     names.map(RegistrySubject.validName).collectFirst { case Left(reason) => SyncError(reason) }.toLeft(())
 
-  private def fetched(schema: Schema): Needed =
-    Needed(schema.key, schema.kind, schema.references, SchemaFiles.sha256(schema.body.getBytes(UTF_8)), Some(schema.body))
+  /** A schema under the name it was asked for: a name that an answer holds never names a file. */
+  private def fetched(key: SubjectVersion, schema: Schema): Needed =
+    Needed(key, schema.kind, schema.references, SchemaFiles.sha256(schema.body.getBytes(UTF_8)), Some(schema.body))
 
   private def cached(entry: ManifestEntry): Needed =
     Needed(SubjectVersion(entry.subject, entry.version), entry.kind, entry.references, entry.sha256, None)
