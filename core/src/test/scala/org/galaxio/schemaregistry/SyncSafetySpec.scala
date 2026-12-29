@@ -167,6 +167,27 @@ class SyncSafetySpec extends AnyFlatSpec with Matchers with EitherValues with Te
     report.warnings.mkString should include(record)
   }
 
+  it should "ignore a record of the manifest whose subject name leads outside the folder" in {
+    val outside = s"../gone-${folder.getFileName}"
+    val file    = folder.resolve(s"$outside-1.avsc").normalize
+    Files.writeString(file, "keep")
+    val entry   = ManifestEntry(
+      "http://registry",
+      s"$outside-1.avsc",
+      outside,
+      1,
+      SchemaKind.Avro,
+      SchemaFiles.sha256("keep".getBytes(UTF_8)),
+      true,
+      Seq.empty,
+    )
+    Manifest.write(folder, Seq(entry))
+
+    cleaning(InMemoryRegistry(Seq(schema("other", 1))), RegistrySubject.pinned("other", 1)).value
+
+    Files.deleteIfExists(file) shouldBe true
+  }
+
   it should "leave the folder as it was when the registry fails on any schema" in {
     download(InMemoryRegistry(rootAndLeaf), RegistrySubject.latest("root")).value
     def snapshot = fileNames.map(name => name -> Files.readString(folder.resolve(name)))

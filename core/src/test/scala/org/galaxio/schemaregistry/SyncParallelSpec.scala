@@ -38,6 +38,25 @@ class SyncParallelSpec extends AnyFlatSpec with Matchers with EitherValues with 
     report.files.map(_.getFileName.toString) shouldBe names.map(name => s"$name-1.avsc")
   }
 
+  it should "go on at the same time for the references of one level" in {
+    val leaves   = Seq("x", "y", "z")
+    val together = CyclicBarrier(3)
+    val registry = new Registry {
+      def version(subject: String, version: Int): Either[RegistryError, Schema] =
+        Try(together.await(5, TimeUnit.SECONDS)).toEither.left
+          .map(_ => RegistryError.Permanent("read alone"))
+          .map(_ => TestSchemas.schema(subject, version))
+      def latest(subject: String): Either[RegistryError, Schema]                =
+        Right(TestSchemas.schema(subject, 1, leaves.map(_ -> 1)*))
+      def subjects(): Either[RegistryError, Seq[String]]                        = Right(Seq.empty)
+      def close(): Unit                                                         = ()
+    }
+
+    val report = Sync(Seq(RegistrySubject.latest("root")), folder, false, 3, "http://registry", registry).value
+
+    report.files.map(_.getFileName.toString) shouldBe ("root" +: leaves).map(name => s"$name-1.avsc").sorted
+  }
+
   "A failed read" should "be reported, and no new read started after it" in {
     val started  = AtomicInteger()
     val registry = readingLatest { _ =>

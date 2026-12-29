@@ -102,4 +102,22 @@ class RetryingRegistrySpec extends AnyFlatSpec with Matchers with EitherValues {
     timer.pauses shouldBe Seq(100.millis)
     timer.awaited shouldBe Seq(250.millis, 150.millis)
   }
+
+  it should "not be taken when it is exactly what is left of the deadline" in {
+    val registry = Answering(Left(busy))
+    val timer    = ManualTimer()
+
+    retrying(registry, timer, timeout = 300.millis).version("a", 1).left.value shouldBe busy
+
+    timer.pauses shouldBe Seq(100.millis)
+  }
+
+  "Listing the subjects" should "be tried again and end at the deadline like any other request" in {
+    val registry = Answering(Left(busy), Right(found))
+
+    retrying(registry, ManualTimer()).subjects().value shouldBe Seq("a")
+
+    registry.asked.get shouldBe 2
+    retrying(Answering(Right(found)), ManualTimer(expired = true)).subjects().left.value shouldBe a[RegistryError.TimedOut]
+  }
 }

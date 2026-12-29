@@ -4,7 +4,10 @@ import org.scalatest.EitherValues
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
+import java.net.ServerSocket
+import java.nio.charset.StandardCharsets.UTF_8
 import scala.concurrent.duration.*
+import scala.util.Using
 
 class DownloadSpec extends AnyFlatSpec with Matchers with EitherValues with TempFolder {
 
@@ -95,5 +98,53 @@ class DownloadSpec extends AnyFlatSpec with Matchers with EitherValues with Temp
     )
 
     (config.copy(urls = addresses).toString should not).include("pass-word")
+  }
+
+  "A download" should "refuse addresses with different logins" in {
+    refused(config.copy(urls = Seq("http://a:one@127.0.0.1:1", "http://a:two@127.0.0.1:1"))) should include("different logins")
+  }
+
+  it should "show no secret when the client cannot be set up" in {
+    val mistaken = Map("proxy.host" -> "proxy", "proxy.port" -> "key-word", "ssl.key.password" -> "key-word")
+
+    val error = refused(config.copy(properties = mistaken))
+
+    error should include("***")
+    (error should not).include("key-word")
+  }
+
+  it should "end about when its deadline passes, however often the registry would be tried again" in {
+    Using.resource(ServerSocket(0)) { silent =>
+      val address = s"http://127.0.0.1:${silent.getLocalPort}"
+      val started = System.nanoTime()
+
+      refused(config.copy(urls = Seq(address), timeout = 1.second, retries = 10)) should include("orders-value")
+
+      (System.nanoTime() - started).nanos should be < 3.seconds
+    }
+  }
+
+  it should "need no registry for a pinned version it has of the same addresses, and ask again for other ones" in {
+    val content = "body"
+    write("orders-value-1.avsc", content)
+    Manifest.write(
+      folder,
+      Seq(
+        ManifestEntry(
+          Download.identity(Seq(nowhere), Map.empty),
+          "orders-value-1.avsc",
+          "orders-value",
+          1,
+          SchemaKind.Avro,
+          SchemaFiles.sha256(content.getBytes(UTF_8)),
+          true,
+          Seq.empty,
+        ),
+      ),
+    )
+    val pinned  = config.copy(subjects = Seq(RegistrySubject.pinned("orders-value", 1)))
+
+    Download.run(pinned).value.files shouldBe Seq(folder.resolve("orders-value-1.avsc"))
+    refused(pinned.copy(urls = Seq("http://127.0.0.1:2"))) should include("orders-value")
   }
 }

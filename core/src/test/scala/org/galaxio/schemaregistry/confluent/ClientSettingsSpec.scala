@@ -46,6 +46,12 @@ class ClientSettingsSpec extends AnyFlatSpec with Matchers with EitherValues {
     settings.configs shouldBe empty
   }
 
+  it should "stay the share of the deadline when the one of the build is longer" in {
+    val settings = read(properties = Map("http.read.timeout.ms" -> "600000"), timeout = 4.seconds).value
+
+    settings.readTimeout shouldBe 4.seconds
+  }
+
   it should "refuse one of the build that is not a positive number" in {
     Seq("0", "-1", "soon").foreach { bad =>
       read(properties = Map("http.read.timeout.ms" -> bad)).left.value should include("http.read.timeout.ms")
