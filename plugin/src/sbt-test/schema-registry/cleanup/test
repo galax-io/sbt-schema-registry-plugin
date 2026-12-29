@@ -1,0 +1,9 @@
+> seed
+> schemaRegistryDownload
+> newVersion
+> ownFile
+> schemaRegistryDownload
+> keptBoth
+> set schemaRegistryCleanup := true
+> schemaRegistryDownload
+> cleaned

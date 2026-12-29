@@ -30,13 +30,23 @@ object Manifest {
     if (!Files.exists(path)) ManifestContent(Seq.empty, Seq.empty)
     else
       Try(Files.readString(path, UTF_8)).toOption.flatMap(parse) match {
-        case Some(entries) => ManifestContent(entries, Seq.empty)
+        case Some(entries) =>
+          val (own, others) = entries.partition(namesItsSchema)
+          ManifestContent(
+            own,
+            others.map(entry => s"$path names ${entry.file}, which is not the file of its schema, so it is ignored"),
+          )
         case None          => ManifestContent(Seq.empty, Seq(s"$path cannot be read, so nothing in it is used"))
       }
   }
 
   def write(folder: Path, entries: Seq[ManifestEntry]): Unit =
     AtomicFile.write(folder.resolve(FileName), (Header +: entries.map(render)).mkString("", "\n", "\n"))
+
+  private def namesItsSchema(entry: ManifestEntry): Boolean =
+    RegistrySubject
+      .validName(entry.subject)
+      .isRight && entry.file == s"${entry.subject}-${entry.version}.${entry.kind.extension}"
 
   private def render(entry: ManifestEntry): String = {
     val references = entry.references.flatMap(reference => Seq(reference.subject, reference.version.toString))

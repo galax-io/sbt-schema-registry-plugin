@@ -2,15 +2,17 @@ import com.sun.net.httpserver.{HttpExchange, HttpServer}
 
 import java.net.http.{HttpClient, HttpRequest, HttpResponse}
 import java.net.{InetSocketAddress, URI}
-import java.util.concurrent.atomic.AtomicBoolean
+import java.nio.charset.StandardCharsets.UTF_8
+import java.util.concurrent.atomic.{AtomicInteger, AtomicReference}
 import java.util.concurrent.{ConcurrentLinkedQueue, Executors}
 import scala.jdk.CollectionConverters.*
+import scala.util.matching.Regex
 
 /** An HTTP proxy in front of a real Schema Registry: it forwards every request and records its path. */
 final class RegistryProxy(target: String) {
 
   private val seen    = new ConcurrentLinkedQueue[String]
-  private val broken  = new AtomicBoolean(false)
+  private val fault   = new AtomicReference(Option.empty[RegistryProxy.Fault])
   private val forward = HttpClient.newHttpClient()
   private val workers = Executors.newCachedThreadPool { (work: Runnable) =>
     val thread = new Thread(work)
@@ -36,14 +38,29 @@ final class RegistryProxy(target: String) {
 
   def reset(): Unit = seen.clear()
 
-  /** Answers every request with `503` until `restore`, as a registry that is down. */
-  def cut(): Unit = broken.set(true)
+  /** Answers the next `times` requests whose path matches with `status`. */
+  def fail(path: String, status: Int, times: Int = Int.MaxValue): Unit =
+    fault.set(Some(RegistryProxy.Fault(path.r, status, new AtomicInteger(times))))
 
-  def restore(): Unit = broken.set(false)
+  /** Answers every request with `503` until `restore`, as a registry that is down. */
+  def cut(): Unit = fail(".*", 503)
+
+  def restore(): Unit = fault.set(None)
 
   private def answer(exchange: HttpExchange): Unit = {
-    seen.add(exchange.getRequestURI.getPath)
-    if (broken.get) exchange.sendResponseHeaders(503, -1L) else relay(exchange)
+    val path = exchange.getRequestURI.getPath
+    seen.add(path)
+    fault.get.filter(broken => broken.path.matches(path) && broken.left.getAndDecrement() > 0) match {
+      case Some(broken) =>
+        reply(exchange, broken.status, s"""{"error_code":${broken.status},"message":"injected"}""".getBytes(UTF_8))
+      case None         => relay(exchange)
+    }
+  }
+
+  private def reply(exchange: HttpExchange, status: Int, body: Array[Byte]): Unit = {
+    exchange.getResponseHeaders.add("Content-Type", "application/vnd.schemaregistry.v1+json")
+    exchange.sendResponseHeaders(status, body.length.toLong)
+    exchange.getResponseBody.write(body)
   }
 
   private def relay(exchange: HttpExchange): Unit = {
@@ -55,8 +72,10 @@ final class RegistryProxy(target: String) {
       value <- Option(exchange.getRequestHeaders.getFirst(name))
     } request.header(name, value)
     val response = forward.send(request.build(), HttpResponse.BodyHandlers.ofByteArray())
-    exchange.getResponseHeaders.add("Content-Type", "application/vnd.schemaregistry.v1+json")
-    exchange.sendResponseHeaders(response.statusCode(), response.body().length.toLong)
-    exchange.getResponseBody.write(response.body())
+    reply(exchange, response.statusCode(), response.body())
   }
+}
+
+object RegistryProxy {
+  private final case class Fault(path: Regex, status: Int, left: AtomicInteger)
 }

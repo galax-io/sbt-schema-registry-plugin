@@ -13,7 +13,7 @@ class SyncCacheSpec extends AnyFlatSpec with Matchers with EitherValues with Tem
   private val rootAndLeaf = Seq(schema("root", 1, "leaf" -> 1), schema("leaf", 1))
 
   private def download(registry: Registry, subjects: RegistrySubject*): SyncReport =
-    Sync(subjects, folder, "http://registry", registry).value
+    Sync(subjects, folder, false, "http://registry", registry).value
 
   "A repeated download" should "read neither a pinned version nor its references again" in {
     download(InMemoryRegistry(rootAndLeaf), RegistrySubject.pinned("root", 1))
@@ -66,7 +66,7 @@ class SyncCacheSpec extends AnyFlatSpec with Matchers with EitherValues with Tem
     download(InMemoryRegistry(rootAndLeaf), RegistrySubject.matching("root"))
     val registry = InMemoryRegistry(rootAndLeaf, Map(RegistryCall.Subjects -> RegistryError.Transient("down")))
 
-    val result = Sync(Seq(RegistrySubject.matching("root")), folder, "http://registry", registry)
+    val result = Sync(Seq(RegistrySubject.matching("root")), folder, false, "http://registry", registry)
 
     result.left.value shouldBe SyncError("down")
   }

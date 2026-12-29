@@ -1,8 +1,7 @@
 package org.galaxio.schemaregistry
 
 import java.nio.charset.StandardCharsets.UTF_8
-import java.nio.file.{Files, Path}
-import java.security.MessageDigest
+import java.nio.file.Path
 import java.util.regex.Pattern
 
 /** Why a download did not happen. The message holds no secret. */
@@ -28,39 +27,43 @@ object Sync {
   def apply(
       subjects: Seq[RegistrySubject],
       folder: Path,
+      cleanup: Boolean,
       identity: String,
       registry: Registry,
   ): Either[SyncError, SyncReport] = {
-    val named  = subjects.collect { case RegistrySubject.Latest(name) => name }
-    val pinned = subjects.collect { case RegistrySubject.Pinned(name, version) => SubjectVersion(name, version) }
-    val cache  = Manifest
-      .read(folder)
-      .entries
-      .filter(entry => entry.registry == identity && unchanged(folder, entry))
+    val named    = subjects.collect { case RegistrySubject.Latest(name) => name }
+    val pinned   = subjects.collect { case RegistrySubject.Pinned(name, version) => SubjectVersion(name, version) }
+    val recorded = Manifest.read(folder)
+    val entries  = recorded.entries
+    val owned    = entries.filter(_.owned).map(_.file).toSet
+    val cache    = entries
+      .filter(entry => entry.registry == identity && SchemaFiles.unchanged(folder, entry))
       .map(entry => SubjectVersion(entry.subject, entry.version) -> entry)
       .toMap
     for {
       listed <- registryNames(subjects, registry)
-      newest <- readAll((named ++ matched(subjects, listed)).distinct, name => registry.latest(name).map(fetched))
+      names   = (named ++ matched(subjects, listed)).distinct
+      _      <- usable(names ++ pinned.map(_.subject))
+      newest <- readAll(names, name => registry.latest(name).map(fetched))
       others <- resolve(pinned ++ newest.flatMap(_.references), newest.map(_.key).toSet) { key =>
                   cache.get(key).fold(registry.version(key.subject, key.version).map(fetched))(entry => Right(cached(entry)))
                 }
-    } yield SyncReport(write(folder, identity, (newest ++ others).sortBy(_.fileName)), warnings(subjects, listed))
+      needed  = (newest ++ others).sortBy(_.fileName)
+      _      <- SchemaFiles.distinct(folder, needed.map(_.fileName))
+      _      <- SchemaFiles.plain(folder, needed)
+      _      <- SchemaFiles.free(folder, needed, owned)
+      written = SchemaFiles.write(folder, identity, needed, entries, cleanup)
+    } yield SyncReport(written._1, warnings(subjects, listed) ++ recorded.warnings ++ written._2)
   }
 
+  private def usable(names: Seq[String]): Either[SyncError, Unit] =
+    names.map(RegistrySubject.validName).collectFirst { case Left(reason) => SyncError(reason) }.toLeft(())
+
   private def fetched(schema: Schema): Needed =
-    Needed(schema.key, schema.kind, schema.references, sha256(schema.body.getBytes(UTF_8)), Some(schema.body))
+    Needed(schema.key, schema.kind, schema.references, SchemaFiles.sha256(schema.body.getBytes(UTF_8)), Some(schema.body))
 
   private def cached(entry: ManifestEntry): Needed =
     Needed(SubjectVersion(entry.subject, entry.version), entry.kind, entry.references, entry.sha256, None)
-
-  private def unchanged(folder: Path, entry: ManifestEntry): Boolean = {
-    val file = folder.resolve(entry.file)
-    Files.isRegularFile(file) && sha256(Files.readAllBytes(file)) == entry.sha256
-  }
-
-  private def sha256(content: Array[Byte]): String =
-    MessageDigest.getInstance("SHA-256").digest(content).map(byte => f"$byte%02x").mkString
 
   private def patterns(subjects: Seq[RegistrySubject]): Seq[Pattern] =
     subjects.collect { case RegistrySubject.Matching(regex) => Pattern.compile(regex) }
@@ -85,27 +88,6 @@ object Sync {
         .filterNot(pattern => listed.exists(pattern.matcher(_).matches()))
         .map(pattern => s"no subject matches ${pattern.pattern}")
 
-  private def write(folder: Path, identity: String, needed: Seq[Needed]): Seq[Path] = {
-    Files.createDirectories(folder)
-    needed.foreach(schema => schema.body.foreach(AtomicFile.write(folder.resolve(schema.fileName), _)))
-    Manifest.write(
-      folder,
-      needed.map { schema =>
-        ManifestEntry(
-          identity,
-          schema.fileName,
-          schema.key.subject,
-          schema.key.version,
-          schema.kind,
-          schema.sha256,
-          owned = true,
-          schema.references,
-        )
-      },
-    )
-    needed.map(schema => folder.resolve(schema.fileName))
-  }
-
   private def resolve(wanted: Seq[SubjectVersion], seen: Set[SubjectVersion])(
       read: SubjectVersion => Either[RegistryError, Needed],
   ): Either[SyncError, Seq[Needed]] = {
@@ -113,6 +95,7 @@ object Sync {
     if (next.isEmpty) Right(Seq.empty)
     else
       for {
+        _     <- usable(next.map(_.subject))
         level <- readAll(next, read)
         rest  <- resolve(level.flatMap(_.references), seen ++ next)(read)
       } yield level ++ rest
