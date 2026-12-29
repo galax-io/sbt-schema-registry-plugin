@@ -17,18 +17,16 @@ Unexpected breakage erodes trust and blocks downstream builds.
 
 ### II. Single Responsibility Architecture
 
-Each class MUST own exactly one responsibility. `SchemaDownloaderPlugin`
-wires sbt tasks, `Downloader` fetches schemas, `RegistrySubject` models
-subjects as a sealed ADT, `DownloadError` models failures as `Either`,
-`SchemaRegistryAuth` handles credentials. Dependencies MUST be injected,
-never constructed internally.
+Each module MUST own one responsibility and offer an interface much smaller than what it hides.
+The core MUST NOT depend on sbt. Confluent client types MUST NOT appear outside the registry
+adapter and the schema format parsers. Dependencies MUST be injected, never constructed internally.
+Complexity beyond a single responsibility MUST be justified with a documented rationale.
 
-sbt-version-only API differences (e.g. `Def.uncached`) MUST be isolated
-behind a single compatibility seam (`PluginCompat`, in version-specific
-source directories), keeping the shared source tree free of axis branching.
-
-Complexity beyond single responsibility MUST be justified with a documented
-rationale.
+- Only transient failures (network errors, HTTP `429` and `5xx`) MAY be retried; a retried write
+  MUST first check what the registry has already done.
+- Credentials MUST NOT appear in logs, error messages or `toString`.
+- The plugin MUST NOT write outside its target folders or delete a file it did not create.
+- The public API MUST NOT expose Kafka or Gatling types.
 
 Rationale: Clear ownership makes the codebase navigable and testable.
 Injected dependencies enable unit testing without real infrastructure.
@@ -50,16 +48,14 @@ Injected dependencies enable unit testing without real infrastructure.
   mutation tool exists, and a deliberate-mutant spot check where it does not.
 - Refactoring never changes a test in the same commit as a behavior change.
 
-Unit tests (`sbt sbtSchemaRegistryPlugin2_12/testOnly` and
-`sbt sbtSchemaRegistryPlugin/testOnly`) run without external services.
-Integration tests (`sbt it/testOnly`, `sbt it2_12/testOnly`) use Testcontainers
+Unit tests (`sbt sbtSchemaRegistryPlugin/testOnly`) run without external services.
+Integration tests (`sbt it/testOnly`) use Testcontainers
 with real Schema Registry + Kafka. Plugin end-to-end tests (`sbt scripted`)
 validate sbt task behavior. NEVER mock Schema Registry HTTP where a real
 integration path exists.
 
-When the project is cross-built, the unit and integration suites MUST pass
-on every supported axis, and the e2e (scripted) suite MUST run on each axis
-for every fixture whose dependencies resolve there.
+Every capability of the previous major version MUST have an end-to-end scenario, or a recorded
+reason for its removal, before `X.0.0` is released; a pre-release MAY ship without some of them.
 
 The test stack is ScalaTest with mockito-scala (unit), Testcontainers
 (integration) and sbt scripted (end to end).
@@ -71,13 +67,13 @@ and plugin wiring independently.
 ### IV. Trunk-Based Release Discipline
 
 `main` is trunk. Release branches (`release/X.Y.0`) are cut from `main`
-for stabilization. Tags (`vX.Y.Z`) on `release/*` or `main` trigger
+for stabilization. Tags (`vX.Y.Z`, or `vX.Y.Z-Mn` for a pre-release) on `release/*` or `main` trigger
 automated publishing via `sbt-ci-release`. Version numbers MUST NOT be
 reused. Release tags MUST NOT be deleted after deployment starts. Patch
 releases cherry-pick fixes from `main` onto release branches.
 
-A single version tag MUST cross-publish all axes under one version number
-(no per-axis version divergence).
+Once `main` no longer holds the 1.x code, a 1.x fix MUST be made on its release branch by a pull
+request into it. After 2.0.0 is released, 1.x MUST receive only security and crash fixes.
 
 Every minor version has its own `release/X.Y.0` branch, named by its
 version: `release/1.2.0` holds `v1.2.0`, `v1.2.1` and later patches.
@@ -89,14 +85,10 @@ versions, so reuse causes irrecoverable failures.
 ### V. Format and Verify Before Commit
 
 `scalafmtAll` and `scalafmtSbt` MUST pass before every commit. Code MUST
-compile with fatal warnings enabled on every axis (`-Xfatal-warnings` on
-Scala 2.12, `-Werror` on Scala 3) — no warnings tolerated.
+compile with fatal warnings enabled (`-Werror`): no warnings tolerated.
 
-The only permitted warning suppressions are narrowly-scoped `-Wconf` rules
-for deprecations that have no single source form accepted by all supported
-Scala versions (e.g. `_` type wildcards, `: _*` vararg splices). Each such
-rule MUST be message-scoped (not category- or file-wide) and carry a comment
-explaining why a shared-source fix is impossible.
+A warning suppression is permitted only where no source form compiles without the warning; it
+MUST be message-scoped (not category- or file-wide) and carry a comment explaining why.
 
 - **Documentation-only comments:** Code comments MUST be used strictly for documentation
   attached to packages or declarations (public API docs, docstrings, generated or contract
@@ -108,24 +100,36 @@ explaining why a shared-source fix is impossible.
   it and rework the code it excuses.
 
 Rationale: Consistent formatting eliminates review noise. Fatal warnings
-prevent gradual quality erosion; scoping the unavoidable cross-version
-deprecations keeps the gate strict without forking source per axis.
+prevent gradual quality erosion; scoping the unavoidable suppressions keeps the gate strict.
 
 ### VI. Published Artifacts, Toolchain and Dependencies
 
-- One source tree is cross-built for Scala 2.12 (the sbt 1.x axis, 1.12.x) and Scala 3.x (the
-  sbt 2.x axis, 2.0.0 or later). These are sbt's Scala versions, not a consumer project's. Both
-  axes use the autoplugin API and are keyed on the Scala binary version.
-- The published artifacts are `_2.12_1.0` (sbt 1.x) and `_sbt2_3` (sbt 2.x), released to Maven
-  Central through sbt-ci-release and Sonatype under the Apache 2.0 license.
+- The plugin is built for sbt 2.x (2.0.0 or later) with Scala 3, sbt's Scala version and not a
+  consumer project's, and uses the autoplugin API. sbt 1.x is served only by the 1.x releases.
+- The published artifact is `_sbt2_3`, released to Maven Central through sbt-ci-release and
+  Sonatype under the Apache 2.0 license.
 - Java 17 or later is required. The runtime dependency is Confluent's
   `kafka-schema-registry-client`.
 - A new dependency or a major upgrade MUST be approved before it is added.
-- The axis versions (`scala3`, `sbt2`) are bumped by hand and pinned exactly, never `<latest>`
+- The versions `scala3` and `sbt2` are bumped by hand and pinned exactly, never `<latest>`
   or a snapshot; `scala3` MUST match the Scala version the targeted sbt 2.x ships.
+
+Until the 2.0 code replaces it, `main` holds the 1.x code, built for sbt 1.x and sbt 2.x, and CI
+tests both builds.
 
 Rationale: these decide what a consumer's build can resolve and run; a version or dependency that
 moves unnoticed changes the published artifacts.
+
+### VII. Performance Is Guarded
+
+- The number of requests sent to the registry for a given input is behavior: tests MUST assert it.
+- Work whose cost grows with the number of schemas (resolving the schema graph, ordering a
+  publication, synchronising files) MUST have JMH benchmarks.
+- CI MUST compile the benchmarks. A regression of such work against its base MUST be fixed or
+  accepted by the maintainer.
+
+Rationale: the plugin runs in every build of its consumer; a slowdown no test sees is paid each
+time.
 
 ## Governance
 
@@ -137,4 +141,4 @@ moves unnoticed changes the published artifacts.
   added or materially expanded; PATCH — wording with no change of meaning.
 - A plan's Constitution Check names only the principles the change touches.
 
-**Version**: 2.1.0 | **Ratified**: 2026-06-14 | **Last Amended**: 2026-12-25
+**Version**: 3.0.0 | **Ratified**: 2026-06-14 | **Last Amended**: 2026-12-29
