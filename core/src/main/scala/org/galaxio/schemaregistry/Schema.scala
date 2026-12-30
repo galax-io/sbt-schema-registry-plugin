@@ -52,12 +52,14 @@ private object SchemaFileName {
   private val mimic = {
     val firsts  = devices.map(_.take(1)).mkString
     val written = (refused + "_" + firsts + firsts.toUpperCase(Locale.ROOT)).map(code).distinct
-    s"_(?=[xX](?i:${written.mkString("|")}))"
+    s"_(?=[xX](?i:${written.mkString("|")}))".r
   }
 
+  private val underscore = escaped('_')
+
   def apply(key: SubjectVersion, kind: SchemaKind): String = {
-    val subject = key.subject
-      .replaceAll(mimic, escaped('_'))
+    val subject = mimic
+      .replaceAllIn(key.subject, underscore)
       .flatMap(char => if (refused.contains(char)) escaped(char) else char.toString)
     val name    = s"$subject-${key.version}.${kind.extension}"
     if (devices(name.takeWhile(_ != '.').stripTrailing.toLowerCase(Locale.ROOT))) name.take(1).flatMap(escaped) + name.drop(1)

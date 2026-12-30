@@ -19,7 +19,7 @@ private final case class Needed(
     sha256: String,
     body: Option[String],
 ) {
-  def fileName: String = SchemaFileName(key, kind)
+  lazy val fileName: String = SchemaFileName(key, kind)
 }
 
 /** Brings the schemas a build asks for, with everything they refer to, into a folder. */
