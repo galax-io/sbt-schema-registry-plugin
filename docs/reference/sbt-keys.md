@@ -9,13 +9,19 @@ The plugin is enabled in every project. Its types, `RegistrySubject` and `Schema
 | `schemaRegistryDownload` | `Unit` | Downloads the schemas and everything they refer to. |
 | `schemaRegistrySchemaFiles` | `Seq[File]` | The same, and returns the files of all needed schemas, sorted by name. |
 
+## Compile and Test
+
+Both tasks and all settings exist in `Compile` and in `Test`. A setting without a configuration holds for both, `Test /` overrides it, and `Test` inherits nothing from `Compile /`. A task without a configuration is that of `Compile`.
+
+When both have one folder, the task of `Test` returns the files of `Compile` if all other settings are the same (the order of addresses and subjects does not count). Otherwise it fails and names `Test / schemaRegistryTargetFolder`. Two folders that differ only in the case of a letter are refused, because some systems take them for one.
+
 ## Settings
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `schemaRegistryUrls` | `Seq[String]` | `Seq("http://localhost:8081")` | Addresses of one registry. An address that does not answer is skipped for the next one. |
 | `schemaRegistrySubjects` | `Seq[RegistrySubject]` | empty | What to download. An empty list downloads nothing and warns. |
-| `schemaRegistryTargetFolder` | `File` | `target.value / "schemas"` | Where the files are written. |
+| `schemaRegistryTargetFolder` | `File` | `target.value / "schemas"`; for `Test`, `target.value / "test-schemas"` | Where the files are written. Another folder set without a configuration holds for both. |
 | `schemaRegistryCleanup` | `Boolean` | `false` | Removes the files the plugin wrote for schemas that are no longer needed. |
 | `schemaRegistryTimeout` | `FiniteDuration` | `60.seconds` | How long one request may take, with all its retries. |
 | `schemaRegistryRetries` | `Int` | `3` | How often a failure that may pass is tried again, 0 to 10. |
@@ -33,7 +39,7 @@ Every setting is checked before the first request.
 | `RegistrySubject.latest(name)` | the latest version |
 | `RegistrySubject.matching(regex)` | the latest version of every subject whose whole name matches |
 
-A subject that is also listed by name is not downloaded again because a pattern matches it. A pattern that matches nothing is a warning. A name cannot contain `/`, `\` or a control character.
+A subject that is also listed by name is not downloaded again because a pattern matches it. A pattern that matches nothing is a warning. A name cannot be empty, `.` or `..`, and cannot contain `/`, `\` or a control character.
 
 ## Retries and time limits
 

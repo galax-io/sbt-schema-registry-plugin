@@ -46,7 +46,7 @@ object Manifest {
   private def namesItsSchema(folder: Path, entry: ManifestEntry): Boolean =
     RegistrySubject
       .validName(entry.subject)
-      .isRight && entry.file == s"${entry.subject}-${entry.version}.${entry.kind.extension}" &&
+      .isRight && entry.file == SchemaFileName(SubjectVersion(entry.subject, entry.version), entry.kind) &&
       SchemaFiles.liesIn(folder, entry.file)
 
   private def render(entry: ManifestEntry): String = {

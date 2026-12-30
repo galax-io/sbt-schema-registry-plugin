@@ -1,0 +1,47 @@
+> seed
+# the tests download their own list into their own folder
+> testsFirst/Test/schemaRegistryDownload
+> testsFirst/check
+> testsFirst/returned
+# without a configuration, as with Compile, only the main sources are downloaded
+> mainFirst/schemaRegistryDownload
+> mainFirst/check
+> mainFirst/Compile/schemaRegistryDownload
+> mainFirst/check
+# a list of Compile is not a list of the tests
+> compileOnly/Test/schemaRegistryDownload
+> compileOnly/check
+# and it is a list of the main sources
+> compileOnly/schemaRegistryDownload
+> compileOnly/main
+# the settings of the project hold for the tests
+> inherited/Test/schemaRegistryDownload
+> inherited/check
+> defaultFolder/Test/schemaRegistryDownload
+> defaultFolder/check
+# the tests can ask another registry, and a setting of Compile is not theirs
+> otherRegistry/schemaRegistryDownload
+> otherRegistry/Test/schemaRegistryDownload
+> otherRegistry/check
+> compileRegistry/Test/schemaRegistryDownload
+> compileRegistry/check
+> compileRegistry/schemaRegistryDownload
+> compileRegistry/main
+# no setting of Compile is a setting of the tests
+> compileKeys/check
+# one folder for both with the same settings: every schema is read once
+> oneFolder/both
+> oneFolder/Test/schemaRegistryDownload
+> oneFolder/returned
+# one folder for both with another list: the download of the tests is refused
+> clear
+> conflict/schemaRegistryDownload
+> conflict/remember
+> clear
+> conflict/refused
+# the key that the message names resolves the refusal
+> remedied/schemaRegistryDownload
+> remedied/Test/schemaRegistryDownload
+> remedied/check
+# a target of the tests keeps them out of the folder of the main sources
+> ownTarget/check

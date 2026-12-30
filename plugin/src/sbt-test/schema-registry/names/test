@@ -1,0 +1,15 @@
+> seed
+# names with characters that Windows refuses, one of them written like the encoding of another
+> schemaRegistryDownload
+> written
+# a repeated download finds them in the folder
+> schemaRegistryDownload
+> nothingAsked
+# a name that is empty or a step of a path is refused before the registry is asked
+> set schemaRegistrySubjects := Seq(RegistrySubject.latest(".."))
+-> schemaRegistryDownload
+> set schemaRegistrySubjects := Seq(RegistrySubject.pinned(".", 1))
+-> schemaRegistryDownload
+> set schemaRegistrySubjects := Seq(RegistrySubject.latest(""))
+-> schemaRegistryDownload
+> nothingAsked

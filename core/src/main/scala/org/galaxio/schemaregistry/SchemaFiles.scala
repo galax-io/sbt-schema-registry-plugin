@@ -112,5 +112,6 @@ private object SchemaFiles {
       Using.resource(Files.list(folder))(_.iterator().asScala.map(_.getFileName.toString).toList)
     else Seq.empty
 
-  private def folded(name: String): String = Normalizer.normalize(name, Normalizer.Form.NFC).toLowerCase(Locale.ROOT)
+  /** A name as a file system that ignores case and the form of a letter would read it. */
+  def folded(name: String): String = Normalizer.normalize(name, Normalizer.Form.NFC).toLowerCase(Locale.ROOT)
 }

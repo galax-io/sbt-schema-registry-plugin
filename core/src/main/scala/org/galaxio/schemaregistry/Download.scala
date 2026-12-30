@@ -26,6 +26,12 @@ final case class DownloadConfig(
   }
 }
 
+/** Where the schemas of the tests come from, given what the main sources ask for. */
+enum Beside {
+  case Own
+  case Main
+}
+
 /** Downloads from the registry behind the addresses of a configuration. Every setting is checked before the first request. */
 object Download {
 
@@ -47,6 +53,42 @@ object Download {
                     ),
                   )
     } yield report
+
+  /** Where the tests download: the folder of the project, or their own while the project keeps the usual one. */
+  def testsFolder(project: Path, usual: Path, own: Path): Path =
+    if (place(project) == place(usual)) own else project
+
+  /** Whether the tests download on their own or take what the main sources download, when both may name one folder. */
+  def beside(main: DownloadConfig, tests: DownloadConfig): Either[SyncError, Beside] =
+    if (spelledAlike(main.targetFolder) != spelledAlike(tests.targetFolder)) Right(Beside.Own)
+    else if (place(main.targetFolder) != place(tests.targetFolder))
+      Left(
+        SyncError(
+          s"${main.targetFolder} of Compile and ${tests.targetFolder} of Test differ only in the case or the form of a " +
+            "letter, which some systems take for one folder: spell them the same, or set Test / schemaRegistryTargetFolder " +
+            "to another one",
+        ),
+      )
+    else
+      Either.cond(
+        asked(main) == asked(tests),
+        Beside.Main,
+        SyncError(
+          s"${tests.targetFolder} is the folder of Compile and of Test, whose settings differ: " +
+            "set Test / schemaRegistryTargetFolder",
+        ),
+      )
+
+  private def asked(config: DownloadConfig): DownloadConfig =
+    config.copy(
+      urls = config.urls.sorted,
+      subjects = config.subjects.sortBy(_.toString),
+      targetFolder = place(config.targetFolder),
+    )
+
+  private def place(folder: Path): Path = folder.toAbsolutePath.normalize
+
+  private def spelledAlike(folder: Path): String = SchemaFiles.folded(place(folder).toString)
 
   /** The registry a manifest belongs to: its addresses in any order, without logins, and the logical cluster when named. */
   private[schemaregistry] def identity(urls: Seq[String], properties: Map[String, String]): String =
