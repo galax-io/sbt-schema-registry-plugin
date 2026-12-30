@@ -44,9 +44,9 @@ tagged v2.1.0
 git update-ref refs/remotes/origin/main HEAD
 
 args() { # tag -> the arguments the step gives to git-cliff
+  : >"$work/out"
   GITHUB_REF_NAME=$1 GITHUB_OUTPUT="$work/out" bash "$prep"
   sed -n 's/^cliff_args=//p' "$work/out"
-  : >"$work/out"
 }
 
 check "the first pre-release: from the last release" "v1.0.0..v2.0.0-M1 --strip header" "$(args v2.0.0-M1)"
@@ -55,6 +55,7 @@ check "the release: everything its pre-releases held, their tags passed over" "-
 check "the release after it: from it" "--ignore-tags=-M v2.0.0..v2.1.0 --strip header" "$(args v2.1.0)"
 git checkout -q -b side
 tagged v9.0.0-M1
+git update-ref refs/remotes/origin/feat/side HEAD
 git checkout -q main
 check "a tag off main and the release branches is refused" 1 "$(
   GITHUB_REF_NAME=v9.0.0-M1 GITHUB_OUTPUT="$work/out" bash "$prep" >/dev/null 2>&1
