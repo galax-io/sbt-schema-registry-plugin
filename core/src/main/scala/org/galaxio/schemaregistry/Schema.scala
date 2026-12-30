@@ -40,14 +40,20 @@ final case class Schema(
 }
 
 /** The name of the file of one version of a subject, written so that Windows accepts it: each of `<>:"|?*` is `_xXX`, as the
-  * Maven plugin of Confluent writes them, and so is the first character when the part of the name before the first dot would be
-  * a device. An `_` that would read as the start of such a code is `_x5F`, so two subjects never get one file.
+  * Maven plugin of Confluent writes all of them but `*`, and so is the first character when the part of the name before the
+  * first dot would be a device. An `_` that would read as the start of a code written here is `_x5F`, so two subjects never get
+  * one file. The `x` keeps the class names that `protoc` derives from a file name from starting with a digit.
   */
 private object SchemaFileName {
   private val refused = "<>:\"|?*"
-  private val mimic   = "_(?=[xX]\\p{XDigit}{2})"
   private val devices =
     Set("con", "prn", "aux", "nul") ++ Seq("com", "lpt").flatMap(port => "123456789\u00b9\u00b2\u00b3".map(n => s"$port$n"))
+
+  private val mimic = {
+    val firsts  = devices.map(_.take(1)).mkString
+    val written = (refused + "_" + firsts + firsts.toUpperCase(Locale.ROOT)).map(code).distinct
+    s"_(?=[xX](?i:${written.mkString("|")}))"
+  }
 
   def apply(key: SubjectVersion, kind: SchemaKind): String = {
     val subject = key.subject
@@ -58,5 +64,6 @@ private object SchemaFileName {
     else name
   }
 
-  private def escaped(char: Char): String = f"_x${char.toInt}%02X"
+  private def code(char: Char): String    = f"${char.toInt}%02X"
+  private def escaped(char: Char): String = s"_x${code(char)}"
 }

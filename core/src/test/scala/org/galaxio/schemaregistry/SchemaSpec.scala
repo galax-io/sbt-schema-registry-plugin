@@ -50,10 +50,22 @@ class SchemaSpec extends AnyFlatSpec with Matchers with EitherValues {
       "tax_xml",
       "a_x3",
       "a_xg0",
+      "linux_x86-value",
+      "app_x64-value",
+      "a_x20",
       "100%",
     )
 
     names.map(fileName) shouldBe names.map(name => s"$name-1.avsc")
+  }
+
+  it should "write _x5F before every code that it writes itself, and before no other" in {
+    val written = "22 2A 3A 3C 3E 3F 5F 7C 41 43 4C 4E 50 61 63 6C 6E 70".split(' ').toSeq
+    val names   = written.flatMap(code => Seq(s"a_x$code", s"a_X${code.toLowerCase(java.util.Locale.ROOT)}"))
+    val others  = (0 to 255).map(code => f"$code%02X").filterNot(code => written.exists(_.equalsIgnoreCase(code)))
+
+    names.map(fileName) shouldBe names.map(name => s"a_x5F${name.drop(2)}-1.avsc")
+    others.map(code => fileName(s"a_x$code")) shouldBe others.map(code => s"a_x$code-1.avsc")
   }
 
   it should "keep its file from being taken for a Windows device" in {

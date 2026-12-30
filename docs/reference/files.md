@@ -12,7 +12,7 @@
 | In the name | In the file name | Example |
 |---|---|---|
 | any of `< > : " \| ? *` | `_xXX`, the code of the character | `a:b` gives `a_x3Ab-1.avsc` |
-| `_` before `x` or `X` and two hex digits, which would read as such a code | `_x5F` | `a_x3Ab` gives `a_x5Fx3Ab-1.avsc` |
+| `_` that would read as the start of a code the plugin writes: before `x` or `X` and the code of one of the characters above, of `_` or of the first letter of a device | `_x5F` | `a_x3Ab` gives `a_x5Fx3Ab-1.avsc`, `linux_x86` is not changed |
 | a start that would make the file a Windows device (`con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9`, `¹²³` too, before a dot) | the first character as `_xXX` | `con.x` gives `_x63on.x-1.avsc` |
 
 Other names are not changed, and different names give different files.
