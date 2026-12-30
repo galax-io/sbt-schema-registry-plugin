@@ -36,5 +36,23 @@ final case class Schema(
   def key: SubjectVersion = SubjectVersion(subject, version)
 
   /** The name of the schema's file in the folder of the plugin. */
-  def fileName: String = s"$subject-$version.${kind.extension}"
+  def fileName: String = SchemaFileName(key, kind)
+}
+
+/** The name of the file of one version of a subject, written so that Windows accepts it: each of `<>:"|?*%` is `%XX`, and so is
+  * the first character when the part of the name before the first dot would be a device.
+  */
+private object SchemaFileName {
+  private val refused = "<>:\"|?*%"
+  private val devices =
+    Set("con", "prn", "aux", "nul") ++ Seq("com", "lpt").flatMap(port => "123456789\u00b9\u00b2\u00b3".map(n => s"$port$n"))
+
+  def apply(key: SubjectVersion, kind: SchemaKind): String = {
+    val subject = key.subject.flatMap(char => if (refused.contains(char)) escaped(char) else char.toString)
+    val name    = s"$subject-${key.version}.${kind.extension}"
+    if (devices(name.takeWhile(_ != '.').stripTrailing.toLowerCase(Locale.ROOT))) name.take(1).flatMap(escaped) + name.drop(1)
+    else name
+  }
+
+  private def escaped(char: Char): String = f"%%${char.toInt}%02X"
 }

@@ -1,6 +1,8 @@
 import java.io.File
 import java.net.URI
 import java.net.http.{HttpClient, HttpRequest, HttpResponse}
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets.UTF_8
 import java.util.UUID
 
 /** A schema another one refers to, by the name it uses for it. */
@@ -24,7 +26,7 @@ object Scenario {
       .map(ref => s"""{"name":${quoted(ref.name)},"subject":${quoted(ref.subject)},"version":${ref.version}}""")
       .mkString("[", ",", "]")
     val request  = HttpRequest
-      .newBuilder(URI.create(s"$registry/subjects/$subject/versions"))
+      .newBuilder(URI.create(s"$registry/subjects/${segment(subject)}/versions"))
       .header("Content-Type", "application/vnd.schemaregistry.v1+json")
       .POST(HttpRequest.BodyPublishers.ofString(s"""{"schemaType":"$schemaType","schema":${quoted(schema)},"references":$refs}"""))
       .build()
@@ -49,6 +51,8 @@ object Scenario {
 
   def expect[A](what: String, actual: A, expected: A): Unit =
     require(actual == expected, s"$what: expected $expected, got $actual")
+
+  private def segment(text: String): String = URLEncoder.encode(text, UTF_8).replace("+", "%20")
 
   private def quoted(text: String): String =
     text.flatMap {

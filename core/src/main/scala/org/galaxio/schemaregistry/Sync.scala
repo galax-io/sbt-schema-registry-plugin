@@ -19,7 +19,7 @@ private final case class Needed(
     sha256: String,
     body: Option[String],
 ) {
-  def fileName: String = s"${key.subject}-${key.version}.${kind.extension}"
+  def fileName: String = SchemaFileName(key, kind)
 }
 
 /** Brings the schemas a build asks for, with everything they refer to, into a folder. */

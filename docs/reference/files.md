@@ -7,6 +7,15 @@
 | `<subject>-<version>.json` | a JSON Schema |
 | `.schema-registry` | the plugin's list of the files: registry, subject, version, type, SHA-256, references and whether the plugin wrote the file |
 
+`<subject>` is the name of the subject, written so that Windows accepts it:
+
+| In the name | In the file name | Example |
+|---|---|---|
+| any of `< > : " \| ? *` or `%` | `%XX`, the code of the character | `a:b` gives `a%3Ab-1.avsc` |
+| a start that would make the file a Windows device (`con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9`, `¹²³` too, before a dot) | the first character as `%XX` | `con.x` gives `%63on.x-1.avsc` |
+
+Other names are not changed, and different names give different files.
+
 ## What the plugin does to files
 
 - It writes a file only when it is missing or its content differs from the schema.

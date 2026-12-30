@@ -23,6 +23,42 @@ class SchemaSpec extends AnyFlatSpec with Matchers with EitherValues {
     Schema("orders-value", 3, SchemaKind.Protobuf, "syntax = \"proto3\";", Seq.empty).fileName shouldBe "orders-value-3.proto"
   }
 
+  private def fileName(subject: String): String = Schema(subject, 1, SchemaKind.Avro, "{}", Seq.empty).fileName
+
+  it should "write each character that Windows refuses, and %, as %XX in the name of its file" in {
+    fileName("a<b>c:d\"e|f?g*h%i") shouldBe "a%3Cb%3Ec%3Ad%22e%7Cf%3Fg%2Ah%25i-1.avsc"
+  }
+
+  it should "leave every other character of a name as it is" in {
+    val names = Seq("orders-value", "orders.v2 value", "caf\u00e9_(x)+[y]{z}!~#$&',;=@^`", ".ctx")
+
+    names.map(fileName) shouldBe names.map(name => s"$name-1.avsc")
+  }
+
+  it should "keep its file from being taken for a Windows device" in {
+    Seq("nul.value", "con.x", "COM1.a", "con .x", "lpt\u00b9.a", "Prn.x", "aux.x").map(fileName) shouldBe Seq(
+      "%6Eul.value-1.avsc",
+      "%63on.x-1.avsc",
+      "%43OM1.a-1.avsc",
+      "%63on .x-1.avsc",
+      "%6Cpt\u00b9.a-1.avsc",
+      "%50rn.x-1.avsc",
+      "%61ux.x-1.avsc",
+    )
+  }
+
+  it should "leave a name that only looks like a device as it is" in {
+    val names = Seq("console", "console.x", "nul", "aux-value", "com0.x", "a.nul", " nul.x")
+
+    names.map(fileName) shouldBe names.map(name => s"$name-1.avsc")
+  }
+
+  it should "give different names different files, also a name written like the encoding of another" in {
+    val names = Seq("a:b", "a%3Ab", "a%253Ab", "con.x", "%63on.x", "%2563on.x", "a_b", "a<b", "a>b")
+
+    names.map(fileName(_).toLowerCase(java.util.Locale.ROOT)).distinct should have size names.size.toLong
+  }
+
   "A listed subject" should "be accepted when it can be asked for" in {
     val subjects = Seq(
       RegistrySubject.pinned("orders-value", 1),
@@ -44,6 +80,16 @@ class SchemaSpec extends AnyFlatSpec with Matchers with EitherValues {
 
   it should "be refused for a pattern that is not a regular expression" in {
     RegistrySubject.validate(RegistrySubject.matching("users-(")).left.value should include("users-(")
+  }
+
+  it should "be refused for a name that is a step of a path" in {
+    val names    = Seq(".", "..")
+    val subjects = names.map(RegistrySubject.latest) ++ names.map(RegistrySubject.pinned(_, 1))
+    subjects.map(RegistrySubject.validate).filter(_.isRight) shouldBe empty
+  }
+
+  it should "be accepted for a name that holds dots and more than a step of a path" in {
+    Seq("...", "..a", "a..", ".ctx").map(RegistrySubject.validName).filter(_.isLeft) shouldBe empty
   }
 
   "Basic authentication" should "not show its password" in {

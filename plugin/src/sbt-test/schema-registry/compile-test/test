@@ -1,0 +1,31 @@
+> seed
+# the tests download their own list into their own folder
+> testsFirst/Test/schemaRegistryDownload
+> testsFirst/check
+# without a configuration, as with Compile, only the main sources are downloaded
+> mainFirst/schemaRegistryDownload
+> mainFirst/check
+> mainFirst/Compile/schemaRegistryDownload
+> mainFirst/check
+# a list of Compile is not a list of the tests
+> compileOnly/Test/schemaRegistryDownload
+> compileOnly/check
+# the settings of the project hold for the tests
+> inherited/Test/schemaRegistryDownload
+> inherited/check
+> defaultFolder/Test/schemaRegistryDownload
+> defaultFolder/check
+# the tests can ask another registry, and a setting of Compile is not theirs
+> otherRegistry/schemaRegistryDownload
+> otherRegistry/Test/schemaRegistryDownload
+> otherRegistry/check
+> compileRegistry/Test/schemaRegistryDownload
+> compileRegistry/check
+# one folder for both with the same settings: every schema is read once
+> oneFolder/both
+> oneFolder/Test/schemaRegistryDownload
+# one folder for both with another list: the download of the tests is refused
+> clear
+> conflict/schemaRegistryDownload
+> clear
+> conflict/refused

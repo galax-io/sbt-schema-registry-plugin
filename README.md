@@ -40,6 +40,38 @@ sbt schemaRegistryDownload
 
 The files are written to `target/.../schemas` as `<subject>-<version>.avsc`, `.proto` or `.json`.
 
+## Schemas of the tests
+
+The keys act on `Compile` and on `Test`. A setting without a configuration holds for both, `Test /` overrides it, and the tests inherit nothing from `Compile /`. A task without a configuration is that of `Compile`.
+
+```scala
+schemaRegistrySubjects        := Seq(RegistrySubject.latest("orders-value"))
+Test / schemaRegistrySubjects := Seq(RegistrySubject.latest("orders-fixture-value"))
+```
+
+`sbt schemaRegistryDownload` writes to `target/.../schemas`, `sbt Test/schemaRegistryDownload` to `target/.../test-schemas`.
+
+## With code generators
+
+The plugin wires no code generator by itself. Name the folder as a source of the generator and make the generator wait for the download:
+
+```scala
+// sbt-avro
+Compile / avroUnmanagedSourceDirectories += (Compile / schemaRegistryTargetFolder).value
+Compile / avroGenerate := (Compile / avroGenerate).dependsOn(Compile / schemaRegistrySchemaFiles).value
+
+// sbt-avrohugger
+Compile / avroSourceDirectories += (Compile / schemaRegistryTargetFolder).value
+Compile / avroScalaGenerate := (Compile / avroScalaGenerate).dependsOn(Compile / schemaRegistrySchemaFiles).value
+Compile / sourceGenerators += (Compile / avroScalaGenerate).taskValue
+
+// sbt-protoc
+Compile / PB.protoSources += (Compile / schemaRegistryTargetFolder).value
+Compile / PB.generate := (Compile / PB.generate).dependsOn(Compile / schemaRegistrySchemaFiles).value
+```
+
+The settings around these lines, and those for the tests, are in [use the schemas in a build](docs/how-to/use-schemas-in-build.md).
+
 ## Migration from 1.x
 
 | 1.x | 2.0 |
@@ -56,7 +88,7 @@ The files are written to `target/.../schemas` as `<subject>-<version>.avsc`, `.p
 | `schemaRegistryCacheSize` | removed |
 | `schemaRegistryAuth`, `schemaRegistryProperties`, `schemaRegistryParallelism`, `schemaRegistryRetries` | the same |
 | none | `schemaRegistryTimeout`, `schemaRegistryCleanup`, `schemaRegistrySchemaFiles` |
-| `Compile / schemaRegistryDownload` | `schemaRegistryDownload`; scoped keys come in a later release |
+| `Compile / schemaRegistryDownload`, `Test / schemaRegistryDownload` | the same; without a configuration it is that of `Compile`, and the tests inherit nothing from `Compile /` |
 | `schemaRegistryRegistrations`, `schemaRegistryRegister`, `schemaRegistryTestCompatibility` | later 2.x release |
 | `schemaRegistryListSubjects`, `schemaRegistrySubjectFilter` | later 2.x release |
 

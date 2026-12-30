@@ -1,0 +1,4 @@
+> seed
+# on a clean copy the schemas are downloaded, the code is generated from them and compiles
+> compile
+> Test/compile

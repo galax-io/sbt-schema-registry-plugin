@@ -1,0 +1,16 @@
+> seed
+# a name that is empty or a step of a path is refused before the registry is asked
+> set schemaRegistrySubjects := Seq(RegistrySubject.latest(".."))
+-> schemaRegistryDownload
+> set schemaRegistrySubjects := Seq(RegistrySubject.pinned(".", 1))
+-> schemaRegistryDownload
+> set schemaRegistrySubjects := Seq(RegistrySubject.latest(""))
+-> schemaRegistryDownload
+> nothingAsked
+# names with characters that Windows refuses, one of them written like the encoding of another
+> set schemaRegistrySubjects := Seq(RegistrySubject.pinned(Scenario.subject("a:b"), 1), RegistrySubject.pinned(Scenario.subject("a%3Ab"), 1), RegistrySubject.pinned(s":.ctx:${Scenario.subject("c")}", 1))
+> schemaRegistryDownload
+> written
+# a repeated download finds them in the folder
+> schemaRegistryDownload
+> nothingAsked

@@ -41,6 +41,29 @@ class SyncSafetySpec extends AnyFlatSpec with Matchers with EitherValues with Te
     fileNames shouldBe empty
   }
 
+  it should "not ask the registry for a name that is a step of a path" in {
+    val referred = InMemoryRegistry(Seq(schema("a", 1, ".." -> 1), schema("..", 1)))
+    val listed   = InMemoryRegistry(Seq(schema("..", 1)))
+
+    download(referred, RegistrySubject.pinned("a", 1)).left.value.message should include("'..'")
+    download(listed, RegistrySubject.matching(".*")).left.value.message should include("'..'")
+    referred.calls shouldBe Seq(RegistryCall.Version("a", 1))
+    listed.calls shouldBe Seq(RegistryCall.Subjects)
+    fileNames shouldBe empty
+  }
+
+  it should "record a schema under the encoded name of its file and not read it again" in {
+    val registry = InMemoryRegistry(Seq(schema("a:b", 1)))
+
+    val first  = download(registry, RegistrySubject.pinned("a:b", 1)).value
+    val second = download(registry, RegistrySubject.pinned("a:b", 1)).value
+
+    Seq(first, second).map(_.files) shouldBe Seq.fill(2)(Seq(folder.resolve("a%3Ab-1.avsc")))
+    registry.calls shouldBe Seq(RegistryCall.Version("a:b", 1))
+    second.warnings shouldBe empty
+    fileNames shouldBe Seq(".schema-registry", "a%3Ab-1.avsc")
+  }
+
   it should "name a file after the subject it asked for, whatever name the answer holds" in {
     val outside = s"../outside-${folder.getFileName}"
     val held    = InMemoryRegistry(Seq(schema("orders", 1), schema("users", 1)))

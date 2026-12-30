@@ -29,10 +29,12 @@ object RegistrySubject {
     checked.map(_ => subject)
   }
 
-  /** A subject name that can name a file inside the folder of the plugin, or why it cannot. */
+  private val pathSteps = Set(".", "..")
+
+  /** A subject name that can name a file inside the folder of the plugin and a segment of an address, or why it cannot. */
   def validName(name: String): Either[String, String] =
     Either.cond(
-      name.nonEmpty && !name.exists(char => char == '/' || char == '\\' || char.isControl),
+      name.nonEmpty && !pathSteps(name) && !name.exists(char => char == '/' || char == '\\' || char.isControl),
       name,
       s"not a subject name: '${name.map(char => if (char.isControl) '?' else char)}'",
     )

@@ -26,6 +26,12 @@ final case class DownloadConfig(
   }
 }
 
+/** Where the schemas of the tests come from, given what the main sources ask for. */
+enum Beside {
+  case Own
+  case Main
+}
+
 /** Downloads from the registry behind the addresses of a configuration. Every setting is checked before the first request. */
 object Download {
 
@@ -47,6 +53,26 @@ object Download {
                     ),
                   )
     } yield report
+
+  /** Whether the tests download on their own or take what the main sources download, when both may name one folder. */
+  def beside(main: DownloadConfig, tests: DownloadConfig): Either[SyncError, Beside] =
+    if (asked(main).targetFolder != asked(tests).targetFolder) Right(Beside.Own)
+    else
+      Either.cond(
+        asked(main) == asked(tests),
+        Beside.Main,
+        SyncError(
+          s"${tests.targetFolder} is the folder of Compile and of Test, whose settings differ: " +
+            "set Test / schemaRegistryTargetFolder",
+        ),
+      )
+
+  private def asked(config: DownloadConfig): DownloadConfig =
+    config.copy(
+      urls = config.urls.sorted,
+      subjects = config.subjects.sortBy(_.toString),
+      targetFolder = config.targetFolder.toAbsolutePath.normalize,
+    )
 
   /** The registry a manifest belongs to: its addresses in any order, without logins, and the logical cluster when named. */
   private[schemaregistry] def identity(urls: Seq[String], properties: Map[String, String]): String =
