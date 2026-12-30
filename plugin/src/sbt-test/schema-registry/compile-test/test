@@ -29,6 +29,27 @@
 > compileRegistry/main
 # no setting of Compile is a setting of the tests
 > compileKeys/check
+# and each of them is the one the download of Compile uses: its folder and authentication
+> compileKeys/guard
+> set compileKeys / Compile / schemaRegistrySubjects := Seq(RegistrySubject.latest(Scenario.subject("order")), RegistrySubject.latest(Scenario.subject("test-order")))
+> compileKeys/schemaRegistryDownload
+> compileKeys/together
+# its cleanup
+> set compileKeys / Compile / schemaRegistrySubjects := Seq(RegistrySubject.latest(Scenario.subject("order")))
+> compileKeys/schemaRegistryDownload
+> compileKeys/cleaned
+# its parallelism, retries, timeout and properties, each refused when it cannot be used
+> set compileKeys / Compile / schemaRegistryParallelism := 33
+-> compileKeys/schemaRegistryDownload
+> set compileKeys / Compile / schemaRegistryParallelism := 7
+> set compileKeys / Compile / schemaRegistryRetries := 11
+-> compileKeys/schemaRegistryDownload
+> set compileKeys / Compile / schemaRegistryRetries := 7
+> set compileKeys / Compile / schemaRegistryTimeout := scala.concurrent.duration.FiniteDuration(0, "seconds")
+-> compileKeys/schemaRegistryDownload
+> set compileKeys / Compile / schemaRegistryTimeout := scala.concurrent.duration.FiniteDuration(7, "seconds")
+> set compileKeys / Compile / schemaRegistryProperties := Map("bearer.auth.logical.cluster" -> "two\nlines")
+-> compileKeys/schemaRegistryDownload
 # one folder for both with the same settings: every schema is read once
 > oneFolder/both
 > oneFolder/Test/schemaRegistryDownload
