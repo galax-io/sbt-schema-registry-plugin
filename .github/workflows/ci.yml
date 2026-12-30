@@ -91,7 +91,8 @@ jobs:
                 .github/workflows/ci.yml .github/actions/sbt-setup/; then
                 runtime="true"
               fi
-              if has_changes scripts/test-sbt-upgrade-parity-scope.sh .github/workflows/sbt-upgrade-parity.yml .github/workflows/ci.yml; then
+              if has_changes scripts/test-sbt-upgrade-parity-scope.sh scripts/release_workflow_test.sh \
+                .github/workflows/sbt-upgrade-parity.yml .github/workflows/release.yml .github/workflows/ci.yml; then
                 workflow_scripts="true"
               fi
             fi
@@ -153,6 +154,7 @@ jobs:
       # The parity gate is self-contained, so its scope decision (does this PR upgrade sbt?) is
       # tested by running the block the workflow marks against fixture build.properties trees.
       - run: scripts/test-sbt-upgrade-parity-scope.sh
+      - run: scripts/release_workflow_test.sh
 
   test:
     name: Test (Java ${{ matrix.java }})
