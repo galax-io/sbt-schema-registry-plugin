@@ -6,6 +6,11 @@ val refused  = taskKey[Unit]("checks that the download of the tests is refused a
 val returned = taskKey[Unit]("checks the files that the download returns")
 val remember = taskKey[Unit]("keeps what the folder holds")
 val main     = taskKey[Unit]("checks what the download of the main sources did")
+val guard    = taskKey[Unit]("lets the guarded registry answer only the authentication of Compile")
+val together = taskKey[Unit]("checks that Compile holds the files of both subjects")
+val cleaned  = taskKey[Unit]("checks that Compile removed the file it no longer needs")
+
+lazy val guarded: RegistryProxy = new RegistryProxy(Scenario.registry)
 
 def subject(part: String): String = Scenario.subject(part)
 
@@ -115,6 +120,7 @@ lazy val compileRegistry = project.settings(
 
 lazy val compileKeys = project.settings(
   shared,
+  schemaRegistryUrls                   := Seq(guarded.url),
   Compile / schemaRegistryTargetFolder := baseDirectory.value / "main",
   Compile / schemaRegistryCleanup      := true,
   Compile / schemaRegistryTimeout      := scala.concurrent.duration.FiniteDuration(7, "seconds"),
@@ -131,6 +137,16 @@ lazy val compileKeys = project.settings(
     Scenario.expect("parallelism of the tests", (Test / schemaRegistryParallelism).value, 4)
     Scenario.expect("retries of the tests", (Test / schemaRegistryRetries).value, 3)
     Scenario.expect("retries of the main sources", (Compile / schemaRegistryRetries).value, 7)
+  },
+  guard                                := Def.uncached {
+    val login = java.util.Base64.getEncoder.encodeToString("reader:of-compile".getBytes("UTF-8"))
+    guarded.requireAuthorization(s"Basic $login")
+  },
+  together                             := Def.uncached {
+    Scenario.expect("files of the main sources", Scenario.files(baseDirectory.value / "main"), Seq(file("order"), file("test-order")))
+  },
+  cleaned                              := Def.uncached {
+    Scenario.expect("files of the main sources", Scenario.files(baseDirectory.value / "main"), Seq(file("order")))
   },
 )
 
