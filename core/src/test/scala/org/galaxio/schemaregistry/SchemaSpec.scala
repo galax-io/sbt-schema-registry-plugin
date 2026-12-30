@@ -25,31 +25,52 @@ class SchemaSpec extends AnyFlatSpec with Matchers with EitherValues {
 
   private def fileName(subject: String): String = Schema(subject, 1, SchemaKind.Avro, "{}", Seq.empty).fileName
 
-  it should "write each character that Windows refuses, and %, as %xXX in the name of its file" in {
-    fileName("a<b>c:d\"e|f?g*h%i") shouldBe "a%x3Cb%x3Ec%x3Ad%x22e%x7Cf%x3Fg%x2Ah%x25i-1.avsc"
+  it should "write each character that Windows refuses as _xXX in the name of its file" in {
+    fileName("a<b>c:d\"e|f?g*h") shouldBe "a_x3Cb_x3Ec_x3Ad_x22e_x7Cf_x3Fg_x2Ah-1.avsc"
+  }
+
+  it should "write as _x5F an underscore that would read as the start of such a code" in {
+    Seq("a_x3Ab", "a_x3a", "a_X3A", "__x3A", "_x5Fx3A", "_x3_x3A", "a_x3:").map(fileName) shouldBe Seq(
+      "a_x5Fx3Ab-1.avsc",
+      "a_x5Fx3a-1.avsc",
+      "a_x5FX3A-1.avsc",
+      "__x5Fx3A-1.avsc",
+      "_x5Fx5Fx3A-1.avsc",
+      "_x3_x5Fx3A-1.avsc",
+      "a_x3_x3A-1.avsc",
+    )
   }
 
   it should "leave every other character of a name as it is" in {
-    val names = Seq("orders-value", "orders.v2 value", "caf\u00e9_(x)+[y]{z}!~#$&',;=@^`", ".ctx")
+    val names = Seq(
+      "orders-value",
+      "orders.v2 value",
+      "caf\u00e9_(x)+[y]{z}!~#$&',;=@^`",
+      ".ctx",
+      "tax_xml",
+      "a_x3",
+      "a_xg0",
+      "100%",
+    )
 
     names.map(fileName) shouldBe names.map(name => s"$name-1.avsc")
   }
 
   it should "keep its file from being taken for a Windows device" in {
     Seq("nul.value", "con.x", "COM1.a", "con .x", "lpt\u00b9.a", "Prn.x", "aux.x").map(fileName) shouldBe Seq(
-      "%x6Eul.value-1.avsc",
-      "%x63on.x-1.avsc",
-      "%x43OM1.a-1.avsc",
-      "%x63on .x-1.avsc",
-      "%x6Cpt\u00b9.a-1.avsc",
-      "%x50rn.x-1.avsc",
-      "%x61ux.x-1.avsc",
+      "_x6Eul.value-1.avsc",
+      "_x63on.x-1.avsc",
+      "_x43OM1.a-1.avsc",
+      "_x63on .x-1.avsc",
+      "_x6Cpt\u00b9.a-1.avsc",
+      "_x50rn.x-1.avsc",
+      "_x61ux.x-1.avsc",
     )
   }
 
   it should "count the last port of each kind and the superscript digits as devices" in {
     Seq("com9.x", "lpt9.x", "com\u00b2.x", "com\u00b3.x").map(fileName) shouldBe
-      Seq("%x63om9.x-1.avsc", "%x6Cpt9.x-1.avsc", "%x63om\u00b2.x-1.avsc", "%x63om\u00b3.x-1.avsc")
+      Seq("_x63om9.x-1.avsc", "_x6Cpt9.x-1.avsc", "_x63om\u00b2.x-1.avsc", "_x63om\u00b3.x-1.avsc")
   }
 
   it should "leave a name that only looks like a device as it is" in {
@@ -59,9 +80,17 @@ class SchemaSpec extends AnyFlatSpec with Matchers with EitherValues {
   }
 
   it should "give different names different files, also a name written like the encoding of another" in {
-    val names = Seq("a:b", "a%x3Ab", "a%x25x3Ab", "con.x", "%x63on.x", "%x25x63on.x", "a_b", "a<b", "a>b")
+    val names = Seq("a:b", "a_x3Ab", "a_x5Fx3Ab", "a:", "a_x3a", "con.x", "_x63on.x", "_x5Fx63on.x", "a_b", "a<b", "a>b")
 
     names.map(fileName(_).toLowerCase(java.util.Locale.ROOT)).distinct should have size names.size.toLong
+  }
+
+  it should "keep names apart whatever codes they spell, also where case is ignored" in {
+    val letters = Seq("_", "x", "X", "3", "A", ":")
+    val names   = Iterator.iterate(Seq(""))(shorter => shorter.flatMap(name => letters.map(name + _))).slice(1, 8).flatten.toSeq
+    val lower   = (name: String) => name.toLowerCase(java.util.Locale.ROOT)
+
+    names.map(name => lower(fileName(name))).distinct.size shouldBe names.map(lower).distinct.size
   }
 
   "A listed subject" should "be accepted when it can be asked for" in {

@@ -39,21 +39,24 @@ final case class Schema(
   def fileName: String = SchemaFileName(key, kind)
 }
 
-/** The name of the file of one version of a subject, written so that Windows accepts it: each of `<>:"|?*%` is `%xXX`, and so
-  * is the first character when the part of the name before the first dot would be a device. The `x` keeps the class names that
-  * `protoc` derives from a file name from starting with a digit.
+/** The name of the file of one version of a subject, written so that Windows accepts it: each of `<>:"|?*` is `_xXX`, as the
+  * Maven plugin of Confluent writes them, and so is the first character when the part of the name before the first dot would be
+  * a device. An `_` that would read as the start of such a code is `_x5F`, so two subjects never get one file.
   */
 private object SchemaFileName {
-  private val refused = "<>:\"|?*%"
+  private val refused = "<>:\"|?*"
+  private val mimic   = "_(?=[xX]\\p{XDigit}{2})"
   private val devices =
     Set("con", "prn", "aux", "nul") ++ Seq("com", "lpt").flatMap(port => "123456789\u00b9\u00b2\u00b3".map(n => s"$port$n"))
 
   def apply(key: SubjectVersion, kind: SchemaKind): String = {
-    val subject = key.subject.flatMap(char => if (refused.contains(char)) escaped(char) else char.toString)
+    val subject = key.subject
+      .replaceAll(mimic, escaped('_'))
+      .flatMap(char => if (refused.contains(char)) escaped(char) else char.toString)
     val name    = s"$subject-${key.version}.${kind.extension}"
     if (devices(name.takeWhile(_ != '.').stripTrailing.toLowerCase(Locale.ROOT))) name.take(1).flatMap(escaped) + name.drop(1)
     else name
   }
 
-  private def escaped(char: Char): String = f"%%x${char.toInt}%02X"
+  private def escaped(char: Char): String = f"_x${char.toInt}%02X"
 }

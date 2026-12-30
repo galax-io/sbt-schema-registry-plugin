@@ -58,10 +58,10 @@ class SyncSafetySpec extends AnyFlatSpec with Matchers with EitherValues with Te
     val first  = download(registry, RegistrySubject.pinned("a:b", 1)).value
     val second = download(registry, RegistrySubject.pinned("a:b", 1)).value
 
-    Seq(first, second).map(_.files) shouldBe Seq.fill(2)(Seq(folder.resolve("a%x3Ab-1.avsc")))
+    Seq(first, second).map(_.files) shouldBe Seq.fill(2)(Seq(folder.resolve("a_x3Ab-1.avsc")))
     registry.calls shouldBe Seq(RegistryCall.Version("a:b", 1))
     second.warnings shouldBe empty
-    fileNames shouldBe Seq(".schema-registry", "a%x3Ab-1.avsc")
+    fileNames shouldBe Seq(".schema-registry", "a_x3Ab-1.avsc")
   }
 
   it should "name a file after the subject it asked for, whatever name the answer holds" in {
