@@ -34,12 +34,10 @@ object SchemaRegistryPlugin extends AutoPlugin {
 
   private val schemaRegistryAsked: SettingKey[DownloadConfig] = settingKey("What a configuration asks the registry for")
 
-  private val defaultFolder: Def.Initialize[File] = Def.setting(target.value / "schemas")
-
   override lazy val projectSettings: Seq[Setting[?]] = Seq(
     schemaRegistryUrls         := Seq("http://localhost:8081"),
     schemaRegistrySubjects     := Seq.empty,
-    schemaRegistryTargetFolder := defaultFolder.value,
+    schemaRegistryTargetFolder := target.value / "schemas",
     schemaRegistryCleanup      := false,
     schemaRegistryTimeout      := 60.seconds,
     schemaRegistryAuth         := None,
@@ -66,10 +64,13 @@ object SchemaRegistryPlugin extends AutoPlugin {
     ofProject(schemaRegistryProperties),
     ofProject(schemaRegistryParallelism),
     ofProject(schemaRegistryRetries),
-    schemaRegistryTargetFolder := {
-      val shared = (ThisProject / Zero / schemaRegistryTargetFolder).value
-      if (shared == defaultFolder.value) target.value / "test-schemas" else shared
-    },
+    schemaRegistryTargetFolder := Download
+      .testsFolder(
+        (ThisProject / Zero / schemaRegistryTargetFolder).value.toPath,
+        ((ThisProject / Zero / target).value / "schemas").toPath,
+        (target.value / "test-schemas").toPath,
+      )
+      .toFile,
     asked,
     schemaRegistrySchemaFiles  := Def.uncached(Def.taskDyn {
       val tests = schemaRegistryAsked.value

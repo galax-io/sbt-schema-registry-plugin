@@ -42,7 +42,9 @@ object Scenario {
     s"""{"type":"record","name":"$name","namespace":"it","fields":${fields.mkString("[", ",", "]")}}"""
   }
 
-  def schemaRequests: Int = proxy.requests.count(_.matches("/subjects/[^/]+/versions/[^/]+"))
+  def schemaRequests: Int = schemaRequests(proxy)
+
+  def schemaRequests(asked: RegistryProxy): Int = asked.requests.count(_.matches("/subjects/[^/]+/versions/[^/]+"))
 
   def listRequests: Int = proxy.requests.count(_ == "/subjects")
 

@@ -33,7 +33,6 @@ lazy val javaAvro = (project in file("java-avro"))
 
 lazy val scalaAvro = (project in file("scala-avro")).settings(
   schemas("shipment"),
-  libraryDependencies += "org.apache.avro" % "avro" % "1.12.1",
   Compile / avroSourceDirectories += (Compile / schemaRegistryTargetFolder).value,
   Compile / avroScalaGenerate := (Compile / avroScalaGenerate).dependsOn(Compile / schemaRegistrySchemaFiles).value,
   Compile / sourceGenerators += (Compile / avroScalaGenerate).taskValue,
@@ -44,9 +43,7 @@ lazy val scalaAvro = (project in file("scala-avro")).settings(
 
 lazy val protocol = (project in file("proto")).settings(
   schemas("payment"),
-  libraryDependencies += "com.google.protobuf" % "protobuf-java" % protobuf,
   inConfig(Test)(sbtprotoc.ProtocPlugin.protobufConfigSettings),
-  PB.protocVersion := protobuf,
   Compile / PB.protoSources += (Compile / schemaRegistryTargetFolder).value,
   Compile / PB.targets := Seq(PB.gens.java(protobuf) -> (Compile / sourceManaged).value / "protobuf"),
   Compile / PB.generate := (Compile / PB.generate).dependsOn(Compile / schemaRegistrySchemaFiles).value,

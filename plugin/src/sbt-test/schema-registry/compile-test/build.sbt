@@ -3,12 +3,16 @@ val check    = taskKey[Unit]("checks the files and the requests of the last down
 val both     = taskKey[Unit]("downloads for the main sources and for the tests in one run")
 val clear    = taskKey[Unit]("forgets the requests seen so far")
 val refused  = taskKey[Unit]("checks that the download of the tests is refused and changes nothing")
+val returned = taskKey[Unit]("checks the files that the download returns")
+val remember = taskKey[Unit]("keeps what the folder holds")
+val main     = taskKey[Unit]("checks what the download of the main sources did")
 
 def subject(part: String): String = Scenario.subject(part)
 
 def file(part: String): String = s"${subject(part)}-1.avsc"
 
-def schemaRequests(proxy: RegistryProxy): Int = proxy.requests.count(_.matches("/subjects/[^/]+/versions/[^/]+"))
+def contents(folder: File): String =
+  IO.listFiles(folder).toSeq.sortBy(_.getName).map(file => s"${file.getName}\n${IO.read(file)}").mkString("\n")
 
 def forget(): Unit = {
   Scenario.proxy.reset()
@@ -27,7 +31,12 @@ lazy val testsFirst = project.settings(
   check := Def.uncached {
     Scenario.expect("files of the tests", Scenario.files(target.value / "test-schemas"), Seq(file("test-order")))
     Scenario.expect("the folder of the main sources", (target.value / "schemas").exists, false)
-    Scenario.expect("schema requests", schemaRequests(Scenario.proxy), 1)
+    Scenario.expect("schema requests", Scenario.schemaRequests(Scenario.proxy), 1)
+    forget()
+  },
+  returned := Def.uncached {
+    val files = (Test / schemaRegistrySchemaFiles).value
+    Scenario.expect("files of the tests", files, Seq(target.value / "test-schemas" / file("test-order")))
     forget()
   },
 )
@@ -37,7 +46,7 @@ lazy val mainFirst = project.settings(
   check := Def.uncached {
     Scenario.expect("files of the main sources", Scenario.files(target.value / "schemas"), Seq(file("order")))
     Scenario.expect("the folder of the tests", (target.value / "test-schemas").exists, false)
-    Scenario.expect("schema requests", schemaRequests(Scenario.proxy), 1)
+    Scenario.expect("schema requests", Scenario.schemaRequests(Scenario.proxy), 1)
     forget()
   },
 )
@@ -53,6 +62,10 @@ lazy val compileOnly = project.settings(
     Scenario.expect("a warning about the empty list", logs.exists(IO.read(_).contains("the list of subjects is empty")), true)
     forget()
   },
+  main                             := Def.uncached {
+    Scenario.expect("files of the main sources", Scenario.files(target.value / "schemas"), Seq(file("order")))
+    forget()
+  },
 )
 
 lazy val inherited = project.settings(
@@ -60,7 +73,7 @@ lazy val inherited = project.settings(
   check := Def.uncached {
     Scenario.expect("files of the tests", Scenario.files(target.value / "test-schemas"), Seq(file("order")))
     Scenario.expect("the folder of the main sources", (target.value / "schemas").exists, false)
-    Scenario.expect("schema requests", schemaRequests(Scenario.proxy), 1)
+    Scenario.expect("schema requests", Scenario.schemaRequests(Scenario.proxy), 1)
     forget()
   },
 )
@@ -79,8 +92,8 @@ lazy val otherRegistry = project.settings(
   shared,
   Test / schemaRegistryUrls := Seq(Scenario.spare.url),
   check                     := Def.uncached {
-    Scenario.expect("requests of the main sources", schemaRequests(Scenario.proxy), 1)
-    Scenario.expect("requests of the tests", schemaRequests(Scenario.spare), 1)
+    Scenario.expect("requests of the main sources", Scenario.schemaRequests(Scenario.proxy), 1)
+    Scenario.expect("requests of the tests", Scenario.schemaRequests(Scenario.spare), 1)
     forget()
   },
 )
@@ -89,9 +102,44 @@ lazy val compileRegistry = project.settings(
   shared,
   Compile / schemaRegistryUrls := Seq(Scenario.spare.url),
   check                        := Def.uncached {
-    Scenario.expect("requests to the address of the project", schemaRequests(Scenario.proxy), 1)
+    Scenario.expect("requests to the address of the project", Scenario.schemaRequests(Scenario.proxy), 1)
     Scenario.expect("requests to the address of Compile", Scenario.spare.requests, Seq.empty)
     forget()
+  },
+  main                         := Def.uncached {
+    Scenario.expect("requests to the address of the project", Scenario.proxy.requests, Seq.empty)
+    Scenario.expect("requests to the address of Compile", Scenario.schemaRequests(Scenario.spare), 1)
+    forget()
+  },
+)
+
+lazy val compileKeys = project.settings(
+  shared,
+  Compile / schemaRegistryTargetFolder := baseDirectory.value / "main",
+  Compile / schemaRegistryCleanup      := true,
+  Compile / schemaRegistryTimeout      := scala.concurrent.duration.FiniteDuration(7, "seconds"),
+  Compile / schemaRegistryAuth         := Some(SchemaRegistryAuth.BasicAuth("reader", "of-compile")),
+  Compile / schemaRegistryProperties   := Map("of.compile" -> "yes"),
+  Compile / schemaRegistryParallelism  := 7,
+  Compile / schemaRegistryRetries      := 7,
+  check                                := Def.uncached {
+    Scenario.expect("folder of the tests", (Test / schemaRegistryTargetFolder).value, target.value / "test-schemas")
+    Scenario.expect("cleanup of the tests", (Test / schemaRegistryCleanup).value, false)
+    Scenario.expect("timeout of the tests", (Test / schemaRegistryTimeout).value.toSeconds, 60L)
+    Scenario.expect("authentication of the tests", (Test / schemaRegistryAuth).value.isDefined, false)
+    Scenario.expect("properties of the tests", (Test / schemaRegistryProperties).value, Map.empty[String, String])
+    Scenario.expect("parallelism of the tests", (Test / schemaRegistryParallelism).value, 4)
+    Scenario.expect("retries of the tests", (Test / schemaRegistryRetries).value, 3)
+    Scenario.expect("retries of the main sources", (Compile / schemaRegistryRetries).value, 7)
+  },
+)
+
+lazy val ownTarget = project.settings(
+  shared,
+  Test / target := baseDirectory.value / "test-target",
+  check         := Def.uncached {
+    val folder = (Test / schemaRegistryTargetFolder).value
+    Scenario.expect("folder of the tests", folder, baseDirectory.value / "test-target" / "test-schemas")
   },
 )
 
@@ -104,7 +152,12 @@ lazy val oneFolder = project.settings(
     val expected = Seq(baseDirectory.value / "both" / file("order"))
     Scenario.expect("files of the main sources", main, expected)
     Scenario.expect("files of the tests", tests, expected)
-    Scenario.expect("schema requests", schemaRequests(Scenario.proxy), 1)
+    Scenario.expect("schema requests", Scenario.schemaRequests(Scenario.proxy), 1)
+    forget()
+  },
+  returned                   := Def.uncached {
+    Scenario.expect("files", Scenario.files(baseDirectory.value / "both"), Seq(file("order")))
+    Scenario.expect("schema requests of the tests alone", Scenario.schemaRequests(Scenario.proxy), 1)
     forget()
   },
 )
@@ -112,6 +165,9 @@ lazy val oneFolder = project.settings(
 lazy val conflict = project.settings(
   ownTests,
   schemaRegistryTargetFolder := baseDirectory.value / "one",
+  remember                   := Def.uncached {
+    IO.write(baseDirectory.value / "before.txt", contents(baseDirectory.value / "one"))
+  },
   refused                    := Def.uncached {
     val messages = (Test / schemaRegistryDownload).result.value match {
       case Result.Inc(incomplete) => Incomplete.allExceptions(incomplete).map(_.getMessage).mkString("\n")
@@ -120,6 +176,18 @@ lazy val conflict = project.settings(
     Scenario.expect("the key to set is named", messages.contains("Test / schemaRegistryTargetFolder"), true)
     Scenario.expect("requests", Scenario.proxy.requests, Seq.empty)
     Scenario.expect("files", Scenario.files(baseDirectory.value / "one"), Seq(file("order")))
+    Scenario.expect("content of the files", contents(baseDirectory.value / "one"), IO.read(baseDirectory.value / "before.txt"))
+  },
+)
+
+lazy val remedied = project.settings(
+  ownTests,
+  schemaRegistryTargetFolder        := baseDirectory.value / "main",
+  Test / schemaRegistryTargetFolder := baseDirectory.value / "tests",
+  check                             := Def.uncached {
+    Scenario.expect("files of the main sources", Scenario.files(baseDirectory.value / "main"), Seq(file("order")))
+    Scenario.expect("files of the tests", Scenario.files(baseDirectory.value / "tests"), Seq(file("test-order")))
+    forget()
   },
 )
 

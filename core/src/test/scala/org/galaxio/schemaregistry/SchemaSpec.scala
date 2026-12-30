@@ -47,6 +47,11 @@ class SchemaSpec extends AnyFlatSpec with Matchers with EitherValues {
     )
   }
 
+  it should "count the last port of each kind and the superscript digits as devices" in {
+    Seq("com9.x", "lpt9.x", "com\u00b2.x", "com\u00b3.x").map(fileName) shouldBe
+      Seq("%63om9.x-1.avsc", "%6Cpt9.x-1.avsc", "%63om\u00b2.x-1.avsc", "%63om\u00b3.x-1.avsc")
+  }
+
   it should "leave a name that only looks like a device as it is" in {
     val names = Seq("console", "console.x", "nul", "aux-value", "com0.x", "a.nul", " nul.x")
 

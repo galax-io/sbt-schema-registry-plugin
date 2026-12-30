@@ -54,9 +54,13 @@ object Download {
                   )
     } yield report
 
+  /** Where the tests download: the folder of the project, or their own while the project keeps the usual one. */
+  def testsFolder(project: Path, usual: Path, own: Path): Path =
+    if (place(project) == place(usual)) own else project
+
   /** Whether the tests download on their own or take what the main sources download, when both may name one folder. */
   def beside(main: DownloadConfig, tests: DownloadConfig): Either[SyncError, Beside] =
-    if (asked(main).targetFolder != asked(tests).targetFolder) Right(Beside.Own)
+    if (place(main.targetFolder) != place(tests.targetFolder)) Right(Beside.Own)
     else
       Either.cond(
         asked(main) == asked(tests),
@@ -71,8 +75,10 @@ object Download {
     config.copy(
       urls = config.urls.sorted,
       subjects = config.subjects.sortBy(_.toString),
-      targetFolder = config.targetFolder.toAbsolutePath.normalize,
+      targetFolder = place(config.targetFolder),
     )
+
+  private def place(folder: Path): Path = folder.toAbsolutePath.normalize
 
   /** The registry a manifest belongs to: its addresses in any order, without logins, and the logical cluster when named. */
   private[schemaregistry] def identity(urls: Seq[String], properties: Map[String, String]): String =
