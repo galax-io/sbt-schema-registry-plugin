@@ -102,7 +102,7 @@ schemaRegistryTargetFolder := sourceDirectory.value / "main" / "avro"
 
 Files that 1.x left there are not the plugin's own for version 2: a file with the same content is kept, a file with other content stops the download.
 
-A subject with a character that Windows refuses, such as the `:` of a context, gets another file name than in 1.x (`a:b` is written as `a_x3Ab`, see [the files](docs/reference/files.md)). Delete the file 1.x wrote under the old name: the plugin leaves it in place, and a code generator would see the schema twice.
+A subject with a character that Windows refuses, such as the `:` of a context, gets another file name than in 1.x (`a:b` is written as `a_x3Ab`), and so does one named like a Windows device or like such a code (`con.x`, `a_x3Ab`), see [the files](docs/reference/files.md). Delete the file 1.x wrote under the old name: the plugin leaves it in place, and a code generator would see the schema twice.
 
 ## Documentation
 
