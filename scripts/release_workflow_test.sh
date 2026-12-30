@@ -53,6 +53,14 @@ check "the first pre-release: from the last release" "v1.0.0..v2.0.0-M1 --strip 
 check "a later pre-release: from the last release too" "v1.0.0..v2.0.0-M2 --strip header" "$(args v2.0.0-M2)"
 check "the release: everything its pre-releases held, their tags passed over" "--ignore-tags=-M v1.0.0..v2.0.0 --strip header" "$(args v2.0.0)"
 check "the release after it: from it" "--ignore-tags=-M v2.0.0..v2.1.0 --strip header" "$(args v2.1.0)"
+git checkout -q -b side
+tagged v9.0.0-M1
+git checkout -q main
+check "a tag off main and the release branches is refused" 1 "$(
+  GITHUB_REF_NAME=v9.0.0-M1 GITHUB_OUTPUT="$work/out" bash "$prep" >/dev/null 2>&1
+  echo $?
+)"
+check "nothing makes a release the latest one against the pre-release mark" "" "$(grep -E '^ +make_latest:' "$WORKFLOW" || true)"
 check "a tag of a pre-release is marked as one on GitHub" "          prerelease: \${{ contains(github.ref_name, '-M') }}" \
   "$(grep -E '^ +prerelease:' "$WORKFLOW" || true)"
 
