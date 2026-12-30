@@ -11,8 +11,8 @@
 
 | In the name | In the file name | Example |
 |---|---|---|
-| any of `< > : " \| ? *` or `%` | `%XX`, the code of the character | `a:b` gives `a%3Ab-1.avsc` |
-| a start that would make the file a Windows device (`con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9`, `¹²³` too, before a dot) | the first character as `%XX` | `con.x` gives `%63on.x-1.avsc` |
+| any of `< > : " \| ? *` or `%` | `%xXX`, the code of the character | `a:b` gives `a%x3Ab-1.avsc` |
+| a start that would make the file a Windows device (`con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9`, `¹²³` too, before a dot) | the first character as `%xXX` | `con.x` gives `%x63on.x-1.avsc` |
 
 Other names are not changed, and different names give different files.
 

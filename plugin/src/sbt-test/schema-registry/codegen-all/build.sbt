@@ -41,8 +41,11 @@ lazy val scalaAvro = (project in file("scala-avro")).settings(
   Test / sourceGenerators += (Test / avroScalaGenerate).taskValue,
 )
 
+def inContext: String = s":.ctx:${subject("refund")}"
+
 lazy val protocol = (project in file("proto")).settings(
   schemas("payment"),
+  schemaRegistrySubjects += RegistrySubject.latest(inContext),
   inConfig(Test)(sbtprotoc.ProtocPlugin.protobufConfigSettings),
   Compile / PB.protoSources += (Compile / schemaRegistryTargetFolder).value,
   Compile / PB.targets := Seq(PB.gens.java(protobuf) -> (Compile / sourceManaged).value / "protobuf"),
@@ -59,4 +62,9 @@ seed := Def.uncached {
   }
   Scenario.register(subject("payment"), "PROTOBUF", proto("Payment"))
   Scenario.register(subject("test-payment"), "PROTOBUF", proto("TestPayment"))
+  Scenario.register(
+    inContext,
+    "PROTOBUF",
+    "syntax = \"proto3\";\npackage it;\noption java_multiple_files = true;\nmessage Refund { string id = 1; }\n",
+  )
 }

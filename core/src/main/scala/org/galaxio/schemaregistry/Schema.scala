@@ -39,8 +39,9 @@ final case class Schema(
   def fileName: String = SchemaFileName(key, kind)
 }
 
-/** The name of the file of one version of a subject, written so that Windows accepts it: each of `<>:"|?*%` is `%XX`, and so is
-  * the first character when the part of the name before the first dot would be a device.
+/** The name of the file of one version of a subject, written so that Windows accepts it: each of `<>:"|?*%` is `%xXX`, and so
+  * is the first character when the part of the name before the first dot would be a device. The `x` keeps the class names that
+  * `protoc` derives from a file name from starting with a digit.
   */
 private object SchemaFileName {
   private val refused = "<>:\"|?*%"
@@ -54,5 +55,5 @@ private object SchemaFileName {
     else name
   }
 
-  private def escaped(char: Char): String = f"%%${char.toInt}%02X"
+  private def escaped(char: Char): String = f"%%x${char.toInt}%02X"
 }

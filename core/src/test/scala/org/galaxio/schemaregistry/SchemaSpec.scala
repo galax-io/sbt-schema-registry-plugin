@@ -25,8 +25,8 @@ class SchemaSpec extends AnyFlatSpec with Matchers with EitherValues {
 
   private def fileName(subject: String): String = Schema(subject, 1, SchemaKind.Avro, "{}", Seq.empty).fileName
 
-  it should "write each character that Windows refuses, and %, as %XX in the name of its file" in {
-    fileName("a<b>c:d\"e|f?g*h%i") shouldBe "a%3Cb%3Ec%3Ad%22e%7Cf%3Fg%2Ah%25i-1.avsc"
+  it should "write each character that Windows refuses, and %, as %xXX in the name of its file" in {
+    fileName("a<b>c:d\"e|f?g*h%i") shouldBe "a%x3Cb%x3Ec%x3Ad%x22e%x7Cf%x3Fg%x2Ah%x25i-1.avsc"
   }
 
   it should "leave every other character of a name as it is" in {
@@ -37,19 +37,19 @@ class SchemaSpec extends AnyFlatSpec with Matchers with EitherValues {
 
   it should "keep its file from being taken for a Windows device" in {
     Seq("nul.value", "con.x", "COM1.a", "con .x", "lpt\u00b9.a", "Prn.x", "aux.x").map(fileName) shouldBe Seq(
-      "%6Eul.value-1.avsc",
-      "%63on.x-1.avsc",
-      "%43OM1.a-1.avsc",
-      "%63on .x-1.avsc",
-      "%6Cpt\u00b9.a-1.avsc",
-      "%50rn.x-1.avsc",
-      "%61ux.x-1.avsc",
+      "%x6Eul.value-1.avsc",
+      "%x63on.x-1.avsc",
+      "%x43OM1.a-1.avsc",
+      "%x63on .x-1.avsc",
+      "%x6Cpt\u00b9.a-1.avsc",
+      "%x50rn.x-1.avsc",
+      "%x61ux.x-1.avsc",
     )
   }
 
   it should "count the last port of each kind and the superscript digits as devices" in {
     Seq("com9.x", "lpt9.x", "com\u00b2.x", "com\u00b3.x").map(fileName) shouldBe
-      Seq("%63om9.x-1.avsc", "%6Cpt9.x-1.avsc", "%63om\u00b2.x-1.avsc", "%63om\u00b3.x-1.avsc")
+      Seq("%x63om9.x-1.avsc", "%x6Cpt9.x-1.avsc", "%x63om\u00b2.x-1.avsc", "%x63om\u00b3.x-1.avsc")
   }
 
   it should "leave a name that only looks like a device as it is" in {
@@ -59,7 +59,7 @@ class SchemaSpec extends AnyFlatSpec with Matchers with EitherValues {
   }
 
   it should "give different names different files, also a name written like the encoding of another" in {
-    val names = Seq("a:b", "a%3Ab", "a%253Ab", "con.x", "%63on.x", "%2563on.x", "a_b", "a<b", "a>b")
+    val names = Seq("a:b", "a%x3Ab", "a%x25x3Ab", "con.x", "%x63on.x", "%x25x63on.x", "a_b", "a<b", "a>b")
 
     names.map(fileName(_).toLowerCase(java.util.Locale.ROOT)).distinct should have size names.size.toLong
   }
