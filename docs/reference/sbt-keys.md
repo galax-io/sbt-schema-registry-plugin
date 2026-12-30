@@ -13,7 +13,7 @@ The plugin is enabled in every project. Its types, `RegistrySubject` and `Schema
 
 Both tasks and all settings exist in `Compile` and in `Test`. A setting without a configuration holds for both, `Test /` overrides it, and `Test` inherits nothing from `Compile /`. A task without a configuration is that of `Compile`.
 
-When both have one folder, also one written with letters of another case, the task of `Test` returns the files of `Compile` if all other settings are the same (the order of addresses and subjects does not count). Otherwise it fails and names `Test / schemaRegistryTargetFolder`.
+When both have one folder, the task of `Test` returns the files of `Compile` if all other settings are the same (the order of addresses and subjects does not count). Otherwise it fails and names `Test / schemaRegistryTargetFolder`. Two folders that differ only in the case of a letter are refused, because some systems take them for one.
 
 ## Settings
 

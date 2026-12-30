@@ -61,6 +61,14 @@ object Download {
   /** Whether the tests download on their own or take what the main sources download, when both may name one folder. */
   def beside(main: DownloadConfig, tests: DownloadConfig): Either[SyncError, Beside] =
     if (spelledAlike(main.targetFolder) != spelledAlike(tests.targetFolder)) Right(Beside.Own)
+    else if (place(main.targetFolder) != place(tests.targetFolder))
+      Left(
+        SyncError(
+          s"${main.targetFolder} of Compile and ${tests.targetFolder} of Test differ only in the case or the form of a " +
+            "letter, which some systems take for one folder: spell them the same, or set Test / schemaRegistryTargetFolder " +
+            "to another one",
+        ),
+      )
     else
       Either.cond(
         asked(main) == asked(tests),
