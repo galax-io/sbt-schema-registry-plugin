@@ -60,6 +60,13 @@ check "a tag off main and the release branches is refused" 1 "$(
   GITHUB_REF_NAME=v9.0.0-M1 GITHUB_OUTPUT="$work/out" bash "$prep" >/dev/null 2>&1
   echo $?
 )"
+git checkout -q -b maintenance
+tagged v2.1.1
+git update-ref refs/remotes/origin/release/2.1.0 HEAD
+git checkout -q main
+check "a tag on a release branch is accepted" "v2.1.0..v2.1.1" "$(args v2.1.1 | grep -o 'v2[^ ]*')"
+check "git-cliff is given the arguments of the step" "          args: \${{ steps.prep.outputs.cliff_args }}" \
+  "$(grep -E '^ +args:' "$WORKFLOW" || true)"
 check "nothing makes a release the latest one against the pre-release mark" "" "$(grep -E '^ +make_latest:' "$WORKFLOW" || true)"
 check "a tag of a pre-release is marked as one on GitHub" "          prerelease: \${{ contains(github.ref_name, '-M') }}" \
   "$(grep -E '^ +prerelease:' "$WORKFLOW" || true)"
