@@ -60,7 +60,7 @@ object Download {
 
   /** Whether the tests download on their own or take what the main sources download, when both may name one folder. */
   def beside(main: DownloadConfig, tests: DownloadConfig): Either[SyncError, Beside] =
-    if (place(main.targetFolder) != place(tests.targetFolder)) Right(Beside.Own)
+    if (spelledAlike(main.targetFolder) != spelledAlike(tests.targetFolder)) Right(Beside.Own)
     else
       Either.cond(
         asked(main) == asked(tests),
@@ -79,6 +79,8 @@ object Download {
     )
 
   private def place(folder: Path): Path = folder.toAbsolutePath.normalize
+
+  private def spelledAlike(folder: Path): String = SchemaFiles.folded(place(folder).toString)
 
   /** The registry a manifest belongs to: its addresses in any order, without logins, and the logical cluster when named. */
   private[schemaregistry] def identity(urls: Seq[String], properties: Map[String, String]): String =

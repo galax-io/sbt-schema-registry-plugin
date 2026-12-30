@@ -178,6 +178,13 @@ class DownloadSpec extends AnyFlatSpec with Matchers with EitherValues with Temp
     Download.beside(main, tests).value shouldBe Beside.Main
   }
 
+  it should "be refused when the folders differ only in the case of a letter, as some systems take them for one" in {
+    val main  = config.copy(targetFolder = folder.resolve("schemas"), cleanup = true)
+    val tests = main.copy(targetFolder = folder.resolve("Schemas"), subjects = Seq(RegistrySubject.latest("other-value")))
+
+    Download.beside(main, tests).left.value.message should include("Test / schemaRegistryTargetFolder")
+  }
+
   it should "be refused when the folder is shared and any setting differs" in {
     val differing = Seq(
       "subjects"       -> config.copy(subjects = Seq(RegistrySubject.latest("other-value"))),
