@@ -57,6 +57,8 @@ object ClientSettings {
   private val Address =
     """((?:[a-zA-Z][a-zA-Z0-9+.-]*://)?+)(?:([^/?#]*)@)?((?:\[[^\]]*\]|[^/?#:@\[\]]*)(?::[0-9]*)?(?:[/?#].*)?)""".r
 
+  private val Server = """(\[[^\]]*\]|[^:\[\]%]+)(:[0-9]*)?""".r
+
   private val bare: String => String = _.stripPrefix(Namespace)
 
   private[schemaregistry] def holdsSecret(key: String): Boolean = Secret.exists(bare(key).contains)
@@ -83,8 +85,15 @@ object ClientSettings {
   /** The properties as they may be written to a log. */
   private[schemaregistry] def shown(properties: Map[String, String]): Map[String, String] =
     properties.map { case (key, value) =>
-      key -> (if (holdsSecret(key)) "***" else if (value.contains('@')) masked(value) else value)
+      key -> (if (holdsSecret(key)) "***"
+              else if (bare(key) == Issuer) shownTokenAddress(value)
+              else if (value.contains('@')) masked(value)
+              else value)
     }
+
+  /** A token address as it may be written to a log: one that does not read as an address may hold a password anywhere. */
+  private[schemaregistry] def shownTokenAddress(address: String): String =
+    if (address.contains('@')) masked(address) else if (web(address)) address else "***"
 
   /** An address in its parts: the scheme, the login when it has one and the rest, which holds no `@`. A password that was not
     * percent-encoded can end the authority early and leave its tail in the rest, so such an address has no parts.
@@ -130,12 +139,16 @@ object ClientSettings {
                      "the addresses of schemaRegistryUrls name different contexts",
                    )
       _         <- auth.fold[Either[String, Unit]](Right(()))(usable)
-      _         <- Either.cond(
-                     !kept.exists { case (key, value) => bare(key) == Issuer && value.contains('@') },
-                     (),
-                     "the token address in schemaRegistryProperties has an @: a login in it is not sent, so give the client id " +
-                       "and secret as bearer.auth.client.id and bearer.auth.client.secret, and write any other @ as %40",
-                   )
+      _         <- kept.collect { case (key, value) if bare(key) == Issuer => value }
+                     .foldLeft[Either[String, Unit]](Right(())) { (done, address) =>
+                       done.flatMap(_ =>
+                         tokenAddressRead(
+                           address,
+                           "in schemaRegistryProperties",
+                           "as bearer.auth.client.id and bearer.auth.client.secret",
+                         ),
+                       )
+                     }
       _         <- Either.cond(
                      logins.isEmpty || !(auth.exists(isBearer) || kept.keys.exists(bare(_).startsWith(Bearer))),
                      (),
@@ -183,13 +196,7 @@ object ClientSettings {
         )
       case SchemaRegistryAuth.OAuth(endpoint, client, secret, scope, cluster, pool) =>
         for {
-          _ <- Either.cond(
-                 !endpoint.contains('@'),
-                 (),
-                 "the token address of schemaRegistryAuth has an @: a login in it is not sent, so give it as the client id " +
-                   "and secret, and write any other @ as %40",
-               )
-          _ <- Either.cond(web(endpoint), (), "the token address of schemaRegistryAuth is not one http or https address")
+          _ <- tokenAddressRead(endpoint, "of schemaRegistryAuth", "as the client id and secret")
           _ <- Either.cond(client.nonEmpty, (), "schemaRegistryAuth has an empty client id")
           _ <- Either.cond(secret.nonEmpty, (), "schemaRegistryAuth has an empty client secret")
           _ <- Seq("scope" -> scope, "logical cluster" -> cluster, "identity pool id" -> pool).collectFirst {
@@ -200,12 +207,28 @@ object ClientSettings {
         } yield ()
     }
 
+  /** Why the token address written `where` cannot be used, without repeating it: it may hold a password. */
+  private def tokenAddressRead(address: String, where: String, login: String): Either[String, Unit] =
+    for {
+      _ <- Either.cond(
+             !address.contains('@'),
+             (),
+             s"the token address $where has an @: a login in it is not sent, so give it $login; an @ in its path is " +
+               "written as %40",
+           )
+      _ <- Either.cond(
+             web(address),
+             (),
+             s"the token address $where is not one http or https address with a server, an optional port and no login",
+           )
+    } yield ()
+
   /** One address that Kafka's list can hold: that list is split at commas. */
   private def web(address: String): Boolean =
     !address.exists(char => char == ',' || char == '@' || char.isWhitespace || char.isControl) &&
       Try(URI.create(address)).toOption.exists { uri =>
         Option(uri.getScheme).exists(scheme => scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https")) &&
-        Option(uri.getRawAuthority).exists(host => host.nonEmpty && !host.startsWith(":"))
+        Option(uri.getRawAuthority).exists(Server.matches)
       }
 
   private def parsed(urls: Seq[String]): Either[String, Seq[(String, Option[Login])]] =

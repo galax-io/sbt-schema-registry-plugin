@@ -64,7 +64,11 @@ SchemaRegistryAuth.OAuth(
 )
 ```
 
-The Kafka client asks for a token only at an address on its list `org.apache.kafka.sasl.oauthbearer.allowed.urls`. The plugin adds the address of `tokenEndpoint` to that system property of the JVM of sbt, beside what is there, so no flag is needed. The address is one `http` or `https` address with no `@`: a login in it is refused, and any other `@` is written as `%40`; one written in `schemaRegistryProperties` that is something else is not added to the list.
+The Kafka client asks for a token only at an address on its list `org.apache.kafka.sasl.oauthbearer.allowed.urls`. The
+plugin adds the address of `tokenEndpoint` to that system property of the JVM of sbt, beside what is there, so no flag
+is needed. The address is one `http` or `https` address: a server, an optional port and a path. A login in it is
+refused, whether it stands before an `@` or a `%40`, and an `@` in the path is written as `%40`. The same holds for one
+written in `schemaRegistryProperties`.
 
 ## A bearer token you already have
 

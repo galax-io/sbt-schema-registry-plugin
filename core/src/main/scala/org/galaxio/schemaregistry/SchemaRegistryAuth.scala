@@ -24,6 +24,6 @@ enum SchemaRegistryAuth {
       case BasicAuth(username, _)                           => s"BasicAuth($username,***)"
       case BearerToken(_)                                   => "BearerToken(***)"
       case OAuth(endpoint, client, _, scope, cluster, pool) =>
-        s"OAuth(${ClientSettings.masked(endpoint)},$client,***,$scope,$cluster,$pool)"
+        s"OAuth(${ClientSettings.shownTokenAddress(endpoint)},$client,***,$scope,$cluster,$pool)"
     }
 }

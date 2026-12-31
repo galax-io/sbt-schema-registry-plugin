@@ -200,9 +200,39 @@ class ClientSettingsSpec extends AnyFlatSpec with Matchers with EitherValues {
     read(auth = Some(oauth.copy(tokenEndpoint = address))).value.tokenAddress shouldBe Some(address)
   }
 
-  it should "not be put on the list of Kafka unless it is one http or https address" in {
+  it should "be refused unless it is one http or https address" in {
     Seq("file:///etc/passwd", "*", "", "https://a.example/token,https://b.example/token", " https://idp.example/token")
-      .map(address => read(properties = written(address)).value.tokenAddress) shouldBe Seq.fill(5)(None)
+      .foreach(address => read(properties = written(address)).left.value should include("token address"))
+  }
+
+  private val mistyped = Seq(
+    "https://me:hunter2/token",
+    "https://me:hunter2%40idp.example/token",
+    "https://me%3Ahunter2%40idp.example/token",
+    "https://[me:hunter2]/token",
+  )
+
+  it should "be refused when a login stands where the server and its port belong, without showing it" in {
+    mistyped.foreach { address =>
+      Seq(read(properties = written(address)), read(auth = Some(oauth.copy(tokenEndpoint = address)))).foreach { refused =>
+        val error = refused.left.value
+
+        error should include("token address")
+        (error should not).include("hunter2")
+      }
+    }
+  }
+
+  it should "be taken with a server, a port and an IPv6 address" in {
+    Seq("http://my_idp:8080/token", "https://[2001:db8::1]:443/token", "HTTPS://idp.example")
+      .foreach(address => read(properties = written(address)).value.tokenAddress shouldBe Some(address))
+  }
+
+  it should "be starred in what is shown unless it reads as an address" in {
+    mistyped.foreach { address =>
+      ClientSettings.shown(written(address)).values.mkString should not include "hunter2"
+      oauth.copy(tokenEndpoint = address).toString should not include "hunter2"
+    }
   }
 
   "Properties shown in a log" should "hide the login of an address in them" in {
