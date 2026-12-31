@@ -34,6 +34,17 @@ object Scenario {
     require(response.statusCode == 200, s"registering $subject failed: ${response.statusCode} ${response.body}")
   }
 
+  /** Sets the compatibility level of a subject. */
+  def compatibility(subject: String, level: String): Unit = {
+    val request  = HttpRequest
+      .newBuilder(URI.create(s"$registry/config/${segment(subject)}"))
+      .header("Content-Type", "application/vnd.schemaregistry.v1+json")
+      .PUT(HttpRequest.BodyPublishers.ofString(s"""{"compatibility":${quoted(level)}}"""))
+      .build()
+    val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+    require(response.statusCode == 200, s"configuring $subject failed: ${response.statusCode} ${response.body}")
+  }
+
   /** An Avro record of the namespace `it` with one field for every named type it uses, or one string field. */
   def record(name: String, uses: String*): String = {
     val fields =
@@ -47,6 +58,23 @@ object Scenario {
   def schemaRequests(asked: RegistryProxy): Int = asked.requests.count(_.matches("/subjects/[^/]+/versions/[^/]+"))
 
   def listRequests: Int = proxy.requests.count(_ == "/subjects")
+
+  /** Writes asked through the proxy. A lookup goes to another path. */
+  def writes: Int = writes(proxy)
+
+  def writes(asked: RegistryProxy): Int = asked.requests.count(_.matches("/subjects/[^/]+/versions"))
+
+  /** Lookups of a schema under a subject, asked through the proxy. */
+  def lookups(asked: RegistryProxy): Int = asked.requests.count(_.matches("/subjects/[^/]+"))
+
+  /** The versions of a subject as the registry lists them, `[1,2]`, or its answer that there is none. */
+  def versions(subject: String): String = read(s"subjects/${segment(subject)}/versions")
+
+  /** One version of a subject as the registry answers it. */
+  def version(subject: String, version: Int): String = read(s"subjects/${segment(subject)}/versions/$version")
+
+  private def read(path: String): String =
+    client.send(HttpRequest.newBuilder(URI.create(s"$registry/$path")).build(), HttpResponse.BodyHandlers.ofString()).body
 
   /** The schema files of a folder, without the plugin's own file. */
   def files(folder: File): Seq[String] = Option(folder.list()).toSeq.flatten.filterNot(_.startsWith(".")).sorted

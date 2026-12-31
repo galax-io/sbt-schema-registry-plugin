@@ -38,7 +38,8 @@ lazy val core = (project in file("core"))
   .settings(
     name           := "sbt-schema-registry-plugin-core",
     publish / skip := true,
-    libraryDependencies ++= Seq(schemaRegistryClient, scalatest % Test, mockitoScala % Test),
+    libraryDependencies ++=
+      Seq(schemaRegistryClient, scalatest % Test, mockitoScala % Test, protobufProvider % Test, jsonSchemaProvider % Test),
   )
 
 lazy val sbtSchemaRegistryPlugin = (project in file("plugin"))
@@ -60,6 +61,7 @@ lazy val sbtSchemaRegistryPlugin = (project in file("plugin"))
     scriptedLaunchOpts ++= Seq(
       "-Xmx1024M",
       "-Dplugin.version=" + version.value,
+      "-Dconfluent.version=" + confluentVersion,
       "-Dscripted.fixtures=" + (baseDirectory.value / "src" / "scripted-fixtures").getAbsolutePath,
     ),
     scriptedBufferLog             := false,

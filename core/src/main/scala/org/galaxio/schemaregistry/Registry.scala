@@ -1,20 +1,21 @@
 package org.galaxio.schemaregistry
 
-/** Why the registry did not answer. The message holds no secret. */
+/** Why the registry did not answer. Neither the message nor the cause holds a secret. */
 sealed trait RegistryError {
   def message: String
+  def cause: Option[Throwable]
 }
 
 object RegistryError {
 
   /** A failure that may pass: the network, `429` or `5xx`. */
-  final case class Transient(message: String) extends RegistryError
+  final case class Transient(message: String, cause: Option[Throwable] = None) extends RegistryError
 
   /** A failure that another attempt would repeat. */
-  final case class Permanent(message: String) extends RegistryError
+  final case class Permanent(message: String, cause: Option[Throwable] = None) extends RegistryError
 
   /** The deadline of the request has passed. */
-  final case class TimedOut(message: String) extends RegistryError
+  final case class TimedOut(message: String, cause: Option[Throwable] = None) extends RegistryError
 }
 
 /** The only way to the schema registry. */

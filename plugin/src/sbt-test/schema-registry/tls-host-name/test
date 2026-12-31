@@ -29,3 +29,19 @@
 > set schemaRegistryProperties := Tls.trust
 > set schemaRegistryProperties += ("schema.registry.ssl.endpoint.identification.algorithm" -> "none")
 > schemaRegistryDownload
+# a registration goes the same way: the wrong host gets nothing, the right one takes the schema
+> set schemaRegistryProperties := Tls.trust
+> set schemaRegistryUrls := Seq(Tls.foreign.url)
+> forget
+-> schemaRegistryRegister
+> nothingSent
+> set schemaRegistryUrls := Seq(Tls.own.url)
+> schemaRegistryRegister
+> registered
+# and so does a compatibility check
+> set schemaRegistryUrls := Seq(Tls.foreign.url)
+> forget
+-> schemaRegistryTestCompatibility
+> nothingSent
+> set schemaRegistryUrls := Seq(Tls.own.url)
+> schemaRegistryTestCompatibility

@@ -76,8 +76,8 @@ class ErrorMappingSpec extends AnyFlatSpec with Matchers {
     )
 
     answers.map(ConfluentRegistry.toSchema).foreach {
-      case Left(RegistryError.Permanent(message)) => message should include("incomplete")
-      case other                                  => fail(s"not a permanent error: $other")
+      case Left(RegistryError.Permanent(message, _)) => message should include("incomplete")
+      case other                                     => fail(s"not a permanent error: $other")
     }
     Seq(None.orNull, java.util.Arrays.asList("orders", None.orNull)).foreach { subjects =>
       ConfluentRegistry.toSubjects(subjects).left.map(_.message) shouldBe Left("the registry gave an incomplete answer")

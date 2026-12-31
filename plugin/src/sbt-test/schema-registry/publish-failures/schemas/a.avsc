@@ -1,0 +1,1 @@
+{"type":"record","name":"A","namespace":"it","fields":[{"name":"b","type":["null","it.B"],"default":null}]}

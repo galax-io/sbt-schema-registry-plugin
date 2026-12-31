@@ -42,6 +42,10 @@ object ClientSettings {
 
   private[schemaregistry] def holdsSecret(key: String): Boolean = Secret.exists(bare(key).contains)
 
+  /** The properties as they may be written to a log. */
+  private[schemaregistry] def shown(properties: Map[String, String]): Map[String, String] =
+    properties.map { case (key, value) => key -> (if (holdsSecret(key)) "***" else value) }
+
   /** An address in its parts: the scheme, the login when it has one and the rest, which holds no `@`. A password that was not
     * percent-encoded can end the authority early and leave its tail in the rest, so such an address has no parts.
     */

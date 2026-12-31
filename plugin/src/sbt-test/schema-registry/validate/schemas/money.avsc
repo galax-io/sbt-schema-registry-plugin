@@ -1,0 +1,1 @@
+{"type":"record","name":"Money","namespace":"it","fields":[{"name":"amount","type":"long"}]}

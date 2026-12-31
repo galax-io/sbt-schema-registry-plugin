@@ -1,0 +1,4 @@
+syntax = "proto3";
+package it;
+import "money.proto";
+message Line { it.Money price = 1; }

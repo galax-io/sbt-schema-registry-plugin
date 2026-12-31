@@ -1,0 +1,21 @@
+> seed
+# a linked graph written dependents first is registered in one run
+> avro/schemaRegistryRegister
+> avro/check
+# a repeat makes no version
+> avro/schemaRegistryRegister
+> avro/unchanged
+# a change of a referred schema gives new versions to it and to what refers to it
+> evolve
+> avro/schemaRegistryRegister
+> avro/evolved
+> proto/schemaRegistryRegister
+> proto/check
+> jsonSchemas/schemaRegistryRegister
+> jsonSchemas/check
+# a reference with a version is taken as it is
+> foreign/schemaRegistryRegister
+> foreign/check
+# the type of a file can be named
+> typed/schemaRegistryRegister
+> typed/check

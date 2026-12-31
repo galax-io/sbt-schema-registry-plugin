@@ -1,0 +1,1 @@
+{"type":"record","name":"Note","namespace":"it","fields":[{"name":"text","type":"string"}]}

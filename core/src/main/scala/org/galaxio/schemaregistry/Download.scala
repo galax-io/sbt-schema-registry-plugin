@@ -4,7 +4,7 @@ import org.galaxio.schemaregistry.confluent.{ClientSettings, ConfluentRegistry}
 
 import java.nio.file.Path
 import scala.concurrent.duration.*
-import scala.util.{Try, Using}
+import scala.util.Using
 
 /** What a build asks to download, where to and how. */
 final case class DownloadConfig(
@@ -21,7 +21,7 @@ final case class DownloadConfig(
 
   override def toString: String = {
     val addresses = urls.map(ClientSettings.masked)
-    val shown     = properties.map { case (key, value) => key -> (if (ClientSettings.holdsSecret(key)) "***" else value) }
+    val shown     = ClientSettings.shown(properties)
     s"DownloadConfig($addresses,$subjects,$targetFolder,$cleanup,$timeout,$auth,$shown,$parallelism,$retries)"
   }
 }
@@ -97,44 +97,48 @@ object Download {
   private def cluster(properties: Map[String, String]): Option[String] =
     properties.get(s"schema.registry.$Cluster").orElse(properties.get(Cluster))
 
-  private def checked(config: DownloadConfig): Either[String, Unit] = {
-    val longest = Int.MaxValue.millis
+  private def checked(config: DownloadConfig): Either[String, Unit] =
     for {
       _ <- Either.cond(
              config.parallelism >= 1 && config.parallelism <= 32,
              (),
              s"schemaRegistryParallelism must be from 1 to 32, not ${config.parallelism}",
            )
-      _ <- Either.cond(
-             config.retries >= 0 && config.retries <= 10,
-             (),
-             s"schemaRegistryRetries must be from 0 to 10, not ${config.retries}",
-           )
-      _ <- Either.cond(
-             config.timeout > Duration.Zero && config.timeout <= longest,
-             (),
-             s"schemaRegistryTimeout must be more than 0 and at most $longest, not ${config.timeout}",
-           )
-      _ <- Either.cond(config.urls.nonEmpty || config.subjects.isEmpty, (), "schemaRegistryUrls is empty")
-      _ <- Either.cond(
-             !config.urls.exists(_.exists(_.isControl)),
-             (),
-             "schemaRegistryUrls has an address with a control character",
-           )
+      _ <- connection(config.urls, config.retries, config.timeout, needsAddress = config.subjects.nonEmpty)
       _ <- config.subjects.map(RegistrySubject.validate).collectFirst { case Left(reason) => reason }.toLeft(())
       _ <- Either.cond(!cluster(config.properties).exists(_.exists(_.isControl)), (), s"$Cluster has a control character")
+    } yield ()
+
+  /** The settings every request to the registry depends on. */
+  private[schemaregistry] def connection(
+      urls: Seq[String],
+      retries: Int,
+      timeout: FiniteDuration,
+      needsAddress: Boolean,
+  ): Either[String, Unit] = {
+    val longest = Int.MaxValue.millis
+    for {
+      _ <- Either.cond(retries >= 0 && retries <= 10, (), s"schemaRegistryRetries must be from 0 to 10, not $retries")
+      _ <- Either.cond(
+             timeout > Duration.Zero && timeout <= longest,
+             (),
+             s"schemaRegistryTimeout must be more than 0 and at most $longest, not $timeout",
+           )
+      _ <- Either.cond(urls.nonEmpty || !needsAddress, (), "schemaRegistryUrls is empty")
+      _ <- Either.cond(!urls.exists(_.exists(_.isControl)), (), "schemaRegistryUrls has an address with a control character")
     } yield ()
   }
 
   private def opened(config: DownloadConfig, settings: ClientSettings): Either[SyncError, Registry] =
     if (settings.urls.isEmpty) Right(Unaddressed)
     else
-      Try(ConfluentRegistry(settings)).toEither
+      ConfluentRegistry
+        .opened(settings)
         .map(RetryingRegistry(_, config.retries, config.timeout, Timer.system))
         .left
-        .map(failed => SyncError(settings.redact(s"the registry client cannot be set up: ${failed.getMessage}")))
+        .map(SyncError(_))
 
-  private object Unaddressed extends Registry {
+  private[schemaregistry] object Unaddressed extends Registry {
     private val none = Left(RegistryError.Permanent("schemaRegistryUrls is empty"))
 
     def version(subject: String, version: Int): Either[RegistryError, Schema] = none

@@ -1,0 +1,1 @@
+{"title":"Money","type":"object","properties":{"amount":{"type":"integer"},"cents":{"type":"integer"}}}

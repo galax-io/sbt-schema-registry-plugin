@@ -13,3 +13,15 @@
 > refused
 > set schemaRegistryAuth := Some(SchemaRegistryAuth.BasicAuth("reader", ""))
 > schemaRegistryDownload
+# a registration sends the same login and shows no password when it is refused
+> askAgain
+> set schemaRegistryAuth := Some(SchemaRegistryAuth.BasicAuth("reader", "hunter2"))
+> schemaRegistryRegister
+> registered
+> set schemaRegistryAuth := Some(SchemaRegistryAuth.BasicAuth("reader", "hunter3"))
+> unregistered
+# a compatibility check does the same
+> set schemaRegistryAuth := Some(SchemaRegistryAuth.BasicAuth("reader", "hunter2"))
+> schemaRegistryTestCompatibility
+> set schemaRegistryAuth := Some(SchemaRegistryAuth.BasicAuth("reader", "hunter3"))
+> unchecked

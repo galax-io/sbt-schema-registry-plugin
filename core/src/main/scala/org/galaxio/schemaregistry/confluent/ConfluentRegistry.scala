@@ -3,33 +3,72 @@ package confluent
 
 import io.confluent.kafka.schemaregistry.client.CachedSchemaRegistryClient
 import io.confluent.kafka.schemaregistry.client.rest.RestService
-import io.confluent.kafka.schemaregistry.client.rest.entities.Schema as RestSchema
+import io.confluent.kafka.schemaregistry.client.rest.entities.requests.{RegisterSchemaRequest, RegisterSchemaResponse}
+import io.confluent.kafka.schemaregistry.client.rest.entities.{Schema as RestSchema, SchemaReference as RestReference}
 import io.confluent.kafka.schemaregistry.client.rest.exceptions.RestClientException
 
 import java.io.EOFException
 import java.net.{SocketException, SocketTimeoutException, UnknownHostException}
+import java.util.concurrent.atomic.AtomicInteger
 import scala.jdk.CollectionConverters.*
-import scala.util.Try
+import scala.util.{Failure, Success, Try}
 
-/** The registry behind its REST API, read through Confluent's client. */
-final class ConfluentRegistry(settings: ClientSettings) extends Registry {
-  private val rest = RestService(settings.urls.asJava)
+/** The registry behind its REST API, through Confluent's client. The client fails over between the addresses by itself and so
+  * would send a write twice: a write goes to one address, and after a passing failure the next one goes to the next.
+  */
+final class ConfluentRegistry(settings: ClientSettings) extends PublishingRegistry {
 
-  private val configured = Option.when(settings.configs.nonEmpty)(CachedSchemaRegistryClient(rest, 1, settings.configs.asJava))
+  private final class Client(urls: Seq[String]) extends AutoCloseable {
+    val rest: RestService = RestService(urls.asJava)
 
-  rest.setHttpConnectTimeoutMs(settings.connectTimeout.toMillis.toInt)
-  rest.setHttpReadTimeoutMs(settings.readTimeout.toMillis.toInt)
+    private val configured =
+      Option.when(settings.configs.nonEmpty)(CachedSchemaRegistryClient(rest, 1, settings.configs.asJava))
+
+    rest.setHttpConnectTimeoutMs(settings.connectTimeout.toMillis.toInt)
+    rest.setHttpReadTimeoutMs(settings.readTimeout.toMillis.toInt)
+
+    def close(): Unit = configured.fold(rest.close())(_.close())
+  }
+
+  private val reads   = Client(settings.urls)
+  private val writers = if (settings.urls.sizeIs > 1) settings.urls.toVector.map(url => Client(Seq(url))) else Vector(reads)
+  private val failed  = new AtomicInteger(0)
 
   def version(subject: String, version: Int): Either[RegistryError, Schema] =
-    asked(s"reading version $version of $subject")(rest.getVersion(subject, version)).flatMap(ConfluentRegistry.toSchema)
+    asked(s"reading version $version of $subject")(reads.rest.getVersion(subject, version)).flatMap(ConfluentRegistry.toSchema)
 
   def latest(subject: String): Either[RegistryError, Schema] =
-    asked(s"reading the latest version of $subject")(rest.getLatestVersion(subject)).flatMap(ConfluentRegistry.toSchema)
+    asked(s"reading the latest version of $subject")(reads.rest.getLatestVersion(subject)).flatMap(ConfluentRegistry.toSchema)
 
   def subjects(): Either[RegistryError, Seq[String]] =
-    asked("listing the subjects")(rest.getAllSubjects()).flatMap(ConfluentRegistry.toSubjects)
+    asked("listing the subjects")(reads.rest.getAllSubjects()).flatMap(ConfluentRegistry.toSubjects)
 
-  def close(): Unit = configured.fold(rest.close())(_.close())
+  def register(subject: String, draft: Draft): Either[RegistryError, Registered] = {
+    val writer  = writers(failed.get % writers.size)
+    val written = asked(s"registering $subject")(
+      writer.rest.registerSchema(ConfluentRegistry.request(draft), subject, draft.normalize),
+    )
+    written.left.foreach {
+      case _: RegistryError.Transient => failed.incrementAndGet()
+      case _                          => ()
+    }
+    written.flatMap(ConfluentRegistry.toRegistered)
+  }
+
+  def find(subject: String, draft: Draft): Either[RegistryError, Found] =
+    Try(reads.rest.lookUpSubjectVersion(ConfluentRegistry.request(draft), subject, draft.normalize, false)) match {
+      case Success(answer) => ConfluentRegistry.toFound(answer)
+      case Failure(cause)  =>
+        ConfluentRegistry.absent(cause).toRight(ConfluentRegistry.error(s"looking $subject up", cause, settings.redact))
+    }
+
+  /** Against the versions that the level of the subject names: the client's own check asks about the latest version only. */
+  def check(subject: String, draft: Draft): Either[RegistryError, Seq[String]] =
+    asked(s"checking $subject")(
+      reads.rest.testCompatibility(ConfluentRegistry.request(draft), subject, None.orNull, draft.normalize, true),
+    ).flatMap(ConfluentRegistry.toSubjects)
+
+  def close(): Unit = (reads +: writers).distinct.foreach(_.close())
 
   private def asked[A](what: String)(call: => A): Either[RegistryError, A] =
     Try(call).toEither.left.map(ConfluentRegistry.error(what, _, settings.redact))
@@ -37,22 +76,80 @@ final class ConfluentRegistry(settings: ClientSettings) extends Registry {
 
 object ConfluentRegistry {
 
-  private val NoResponse = "org.apache.hc.core5.http.NoHttpResponseException"
+  private val NoResponse   = "org.apache.hc.core5.http.NoHttpResponseException"
+  private val NoSubject    = 40401
+  private val NoSuchSchema = 40403
+  private val CausesAtMost = 8
+
+  /** A client that fits the settings, or why one cannot be built. */
+  private[schemaregistry] def opened(settings: ClientSettings): Either[String, ConfluentRegistry] =
+    Try(ConfluentRegistry(settings)).toEither.left.map(failure =>
+      settings.redact(s"the registry client cannot be set up: ${failure.getMessage}"),
+    )
 
   private[confluent] def error(what: String, cause: Throwable, redact: String => String = identity): RegistryError = {
     val message = redact(s"$what failed: ${cause.getClass.getSimpleName}: ${cause.getMessage}")
+    val trace   = Some(redacted(cause, redact, CausesAtMost))
     cause match {
       case answer: RestClientException                                                         =>
-        if (answer.getStatus == 429 || answer.getStatus >= 500) RegistryError.Transient(message)
-        else RegistryError.Permanent(message)
+        if (answer.getStatus == 429 || answer.getStatus >= 500) RegistryError.Transient(message, trace)
+        else RegistryError.Permanent(message, trace)
       case _: (SocketException | SocketTimeoutException | UnknownHostException | EOFException) =>
-        RegistryError.Transient(message)
-      case other if other.getClass.getName == NoResponse                                       => RegistryError.Transient(message)
-      case _                                                                                   => RegistryError.Permanent(message)
+        RegistryError.Transient(message, trace)
+      case other if other.getClass.getName == NoResponse                                       =>
+        RegistryError.Transient(message, trace)
+      case _                                                                                   => RegistryError.Permanent(message, trace)
     }
   }
 
+  /** The failure and what caused it, as texts with no secret and the traces they had. */
+  private def redacted(cause: Throwable, redact: String => String, causes: Int): Throwable = {
+    val behind = Option(cause.getCause).filter(_ => causes > 0).map(redacted(_, redact, causes - 1))
+    val copy   = new RuntimeException(redact(cause.toString), behind.orNull)
+    copy.setStackTrace(cause.getStackTrace)
+    copy
+  }
+
   private val incomplete = RegistryError.Permanent("the registry gave an incomplete answer")
+
+  private[confluent] def typeName(kind: SchemaKind): String =
+    kind match {
+      case SchemaKind.Avro     => "AVRO"
+      case SchemaKind.Protobuf => "PROTOBUF"
+      case SchemaKind.Json     => "JSON"
+    }
+
+  private[confluent] def reference(to: Reference): RestReference =
+    new RestReference(to.name, to.subject, Integer.valueOf(to.version))
+
+  private def request(draft: Draft): RegisterSchemaRequest = {
+    val request = new RegisterSchemaRequest()
+    request.setSchema(draft.body)
+    request.setSchemaType(typeName(draft.kind))
+    request.setReferences(draft.references.map(reference).asJava)
+    request
+  }
+
+  private[confluent] def toRegistered(answer: RegisterSchemaResponse): Either[RegistryError, Registered] =
+    Option(answer).toRight(incomplete).map(written => Registered(written.getId, Option(written.getVersion).map(_.intValue)))
+
+  private[confluent] def toFound(answer: RestSchema): Either[RegistryError, Found] = {
+    val found = for {
+      schema  <- Option(answer)
+      id      <- Option(schema.getId)
+      version <- Option(schema.getVersion)
+    } yield Found.Version(id.intValue, version.intValue)
+
+    found.toRight(incomplete)
+  }
+
+  /** What a refused lookup says is not there, if that is what it says. */
+  private[confluent] def absent(cause: Throwable): Option[Found] =
+    cause match {
+      case answer: RestClientException if answer.getErrorCode == NoSubject    => Some(Found.NoSubject)
+      case answer: RestClientException if answer.getErrorCode == NoSuchSchema => Some(Found.Unregistered)
+      case _                                                                  => None
+    }
 
   private[confluent] def toSubjects(answer: java.util.List[String]): Either[RegistryError, Seq[String]] =
     Option(answer).map(_.asScala.toSeq).filter(_.forall(Option(_).isDefined)).toRight(incomplete)
@@ -66,7 +163,7 @@ object ConfluentRegistry {
         of      <- Option(reference)
         subject <- Option(of.getSubject)
         version <- Option(of.getVersion)
-      } yield SubjectVersion(subject, version.intValue)
+      } yield Reference(Option(of.getName).getOrElse(subject), subject, version.intValue)
     }
     val whole    = for {
       subject <- Option(answer.getSubject)
