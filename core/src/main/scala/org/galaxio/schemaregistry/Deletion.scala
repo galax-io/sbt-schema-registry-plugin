@@ -46,7 +46,7 @@ object Deletion {
     val done = if (removal.permanent) "permanently deleted" else "soft-deleted"
 
     numbers.sorted match {
-      case Seq()     => done
+      case Seq()     => "the registry holds nothing of it"
       case Seq(only) => s"$done version $only"
       case several   => s"$done versions ${several.mkString(", ")}"
     }

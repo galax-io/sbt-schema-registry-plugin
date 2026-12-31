@@ -59,4 +59,17 @@ class DeletionSpec extends AnyFlatSpec with Matchers with EitherValues {
 
     report(held).problems shouldBe Seq("a: another schema refers to it")
   }
+
+  it should "say that nothing is held when a deletion for good names no version" in {
+    val held = registry
+
+    val gone = new AdministeredRegistry {
+      export held.{close, latest, level, setLevel, subjects, version, versions}
+
+      def delete(subject: String, version: Option[Int], permanent: Boolean): Either[RegistryError, Deleted] =
+        Right(Deleted.Versions(Seq.empty))
+    }
+
+    Deletion.of(gone, Removal("a", None, permanent = true)).done shouldBe Seq("a: the registry holds nothing of it")
+  }
 }
