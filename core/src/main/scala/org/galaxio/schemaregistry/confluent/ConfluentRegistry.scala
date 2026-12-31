@@ -18,7 +18,7 @@ import scala.util.{Failure, Success, Try}
 /** The registry behind its REST API, through Confluent's client. The client fails over between the addresses by itself and so
   * would send a write twice: a write goes to one address, and after a passing failure the next one goes to the next.
   */
-final class ConfluentRegistry(settings: ClientSettings) extends PublishingRegistry {
+final class ConfluentRegistry(settings: ClientSettings) extends PublishingRegistry, AdministeredRegistry {
 
   private final class Client(urls: Seq[String]) extends AutoCloseable {
     val rest: RestService = RestService(urls.asJava)
@@ -86,6 +86,22 @@ final class ConfluentRegistry(settings: ClientSettings) extends PublishingRegist
       reads.rest.testCompatibility(ConfluentRegistry.request(draft), subject, None.orNull, draft.normalize, true),
     ).flatMap(ConfluentRegistry.toSubjects)
 
+  def versions(subject: String, deleted: Boolean): Either[RegistryError, Seq[Int]] =
+    Try(reads.rest.getAllVersions(RestService.DEFAULT_REQUEST_PROPERTIES, subject, deleted)) match {
+      case Success(answer)                                          => ConfluentRegistry.toVersions(answer)
+      case Failure(cause) if ConfluentRegistry.noSuchSubject(cause) => Right(Seq.empty)
+      case Failure(cause)                                           =>
+        Left(ConfluentRegistry.error(s"listing the versions of $subject", cause, settings.redact))
+    }
+
+  def level(subject: Option[String]): Either[RegistryError, Option[String]] =
+    Try(reads.rest.getConfig(RestService.DEFAULT_REQUEST_PROPERTIES, subject.orNull)) match {
+      case Success(config)                                    => Right(Option(config).flatMap(set => Option(set.getCompatibilityLevel)))
+      case Failure(cause) if ConfluentRegistry.noLevel(cause) => Right(None)
+      case Failure(cause)                                     =>
+        Left(ConfluentRegistry.error("reading a compatibility level", cause, settings.redact))
+    }
+
   def close(): Unit = (reads +: writers.values.toSeq).distinct.foreach(_.close())
 
   private def asked[A](what: String)(call: => A): Either[RegistryError, A] =
@@ -97,6 +113,7 @@ object ConfluentRegistry {
   private val NoResponse   = "org.apache.hc.core5.http.NoHttpResponseException"
   private val NoSubject    = 40401
   private val NoSuchSchema = 40403
+  private val NoLevel      = 40408
   private val CausesAtMost = 8
   private val AllowedUrls  = "org.apache.kafka.sasl.oauthbearer.allowed.urls"
 
@@ -197,6 +214,22 @@ object ConfluentRegistry {
       case answer: RestClientException if answer.getErrorCode == NoSuchSchema => Some(Found.Unregistered)
       case _                                                                  => None
     }
+
+  private[confluent] def noSuchSubject(cause: Throwable): Boolean =
+    cause match {
+      case answer: RestClientException => answer.getErrorCode == NoSubject
+      case _                           => false
+    }
+
+  /** A refusal that says no level is set: registries older than 7.4 name the subject as missing instead. */
+  private[confluent] def noLevel(cause: Throwable): Boolean =
+    cause match {
+      case answer: RestClientException => answer.getErrorCode == NoLevel || answer.getErrorCode == NoSubject
+      case _                           => false
+    }
+
+  private[confluent] def toVersions(answer: java.util.List[Integer]): Either[RegistryError, Seq[Int]] =
+    Option(answer).map(_.asScala.toSeq.map(_.intValue)).toRight(incomplete)
 
   private[confluent] def toSubjects(answer: java.util.List[String]): Either[RegistryError, Seq[String]] =
     Option(answer).map(_.asScala.toSeq).filter(_.forall(Option(_).isDefined)).toRight(incomplete)

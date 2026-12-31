@@ -43,6 +43,10 @@ object SchemaRegistryPlugin extends AutoPlugin {
       taskKey("Checks the schemas against the versions the registry holds, and writes nothing")
     val schemaRegistryValidate: TaskKey[Unit]                            =
       taskKey("Parses the schemas; the registry is read only for references that have a version")
+    val schemaRegistrySubjectFilter: SettingKey[Option[String]]          =
+      settingKey("Lists only the subjects whose name holds this, in any case")
+    val schemaRegistryListSubjects: TaskKey[Unit]                        =
+      taskKey("Lists the subjects with their versions and compatibility levels")
   }
 
   import autoImport.*
@@ -67,6 +71,8 @@ object SchemaRegistryPlugin extends AutoPlugin {
     schemaRegistryRegister          := Def.uncached((Compile / schemaRegistryRegister).value),
     schemaRegistryTestCompatibility := Def.uncached((Compile / schemaRegistryTestCompatibility).value),
     schemaRegistryValidate          := Def.uncached((Compile / schemaRegistryValidate).value),
+    schemaRegistrySubjectFilter     := None,
+    schemaRegistryListSubjects      := Def.uncached((Compile / schemaRegistryListSubjects).value),
   ) ++ inConfig(Compile)(mainSettings) ++ inConfig(Test)(testSettings)
 
   private def mainSettings: Seq[Setting[?]] = Seq(
@@ -77,6 +83,7 @@ object SchemaRegistryPlugin extends AutoPlugin {
     register,
     testCompatibility,
     validate,
+    listSubjects,
   )
 
   /** The tests take the settings of the project, not those that sbt would hand down from `Compile`. */
@@ -91,6 +98,7 @@ object SchemaRegistryPlugin extends AutoPlugin {
     ofProject(schemaRegistryRetries),
     ofProject(schemaRegistryRegistrations),
     ofProject(schemaRegistryNormalize),
+    ofProject(schemaRegistrySubjectFilter),
     schemaRegistryTargetFolder := Download
       .testsFolder(
         (ThisProject / Zero / schemaRegistryTargetFolder).value.toPath,
@@ -112,6 +120,7 @@ object SchemaRegistryPlugin extends AutoPlugin {
     register,
     testCompatibility,
     validate,
+    listSubjects,
   )
 
   private def ofProject[A](key: SettingKey[A]): Setting[A] = key := (ThisProject / Zero / key).value
@@ -161,6 +170,27 @@ object SchemaRegistryPlugin extends AutoPlugin {
     schemaRegistryValidate := Def.uncached {
       val log = streams.value.log
       reported(Publish.validate(schemaRegistryPublished.value), log)
+    }
+
+  private def access: Def.Initialize[RegistryAccess] = Def.setting(
+    RegistryAccess(
+      schemaRegistryUrls.value,
+      schemaRegistryTimeout.value,
+      schemaRegistryAuth.value,
+      schemaRegistryProperties.value,
+      schemaRegistryRetries.value,
+    ),
+  )
+
+  private def listSubjects: Setting[Task[Unit]] =
+    schemaRegistryListSubjects := Def.uncached {
+      val log = streams.value.log
+      SubjectList.run(access.value, schemaRegistrySubjectFilter.value, schemaRegistryParallelism.value) match {
+        case Left(message)  => failed(message)
+        case Right(listing) =>
+          listing.lines.foreach(line => log.info(line))
+          listing.warnings.foreach(warning => log.warn(warning))
+      }
     }
 
   private def reported(outcome: Either[String, PublicationReport], log: Logger): Unit =

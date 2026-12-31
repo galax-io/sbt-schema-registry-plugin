@@ -99,15 +99,19 @@ object Download {
 
   private def checked(config: DownloadConfig): Either[String, Unit] =
     for {
-      _ <- Either.cond(
-             config.parallelism >= 1 && config.parallelism <= 32,
-             (),
-             s"schemaRegistryParallelism must be from 1 to 32, not ${config.parallelism}",
-           )
+      _ <- parallel(config.parallelism)
       _ <- connection(config.urls, config.retries, config.timeout, needsAddress = config.subjects.nonEmpty)
       _ <- config.subjects.map(RegistrySubject.validate).collectFirst { case Left(reason) => reason }.toLeft(())
       _ <- Either.cond(!cluster(config.properties).exists(_.exists(_.isControl)), (), s"$Cluster has a control character")
     } yield ()
+
+  /** How many requests may be made at once. */
+  private[schemaregistry] def parallel(parallelism: Int): Either[String, Unit] =
+    Either.cond(
+      parallelism >= 1 && parallelism <= 32,
+      (),
+      s"schemaRegistryParallelism must be from 1 to 32, not $parallelism",
+    )
 
   /** The settings every request to the registry depends on. */
   private[schemaregistry] def connection(

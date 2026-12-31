@@ -104,4 +104,14 @@ class ConfluentRegistrySpec extends AnyFlatSpec with Matchers with EitherValues 
       sys.props.get(allowed) shouldBe Some(s"https://other.example/token,$token")
     } finally before.fold(sys.props.remove(allowed))(sys.props.put(allowed, _)): Unit
   }
+
+  "A refusal that says something is not there" should "be told from a failure" in {
+    def refused(code: Int) = new RestClientException("no", 404, code)
+
+    ConfluentRegistry.noSuchSubject(refused(40401)) shouldBe true
+    ConfluentRegistry.noSuchSubject(refused(40402)) shouldBe false
+    ConfluentRegistry.noLevel(refused(40408)) shouldBe true
+    ConfluentRegistry.noLevel(refused(40401)) shouldBe true
+    ConfluentRegistry.noLevel(new IOException("cut off")) shouldBe false
+  }
 }

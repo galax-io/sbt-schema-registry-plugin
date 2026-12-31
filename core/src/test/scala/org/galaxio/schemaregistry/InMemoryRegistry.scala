@@ -12,6 +12,8 @@ enum RegistryCall {
   case Register(subject: String, draft: Draft)
   case Find(subject: String, draft: Draft)
   case Check(subject: String, draft: Draft)
+  case Versions(subject: String, deleted: Boolean)
+  case Level(subject: Option[String])
 }
 
 /** How a write goes wrong. */
@@ -30,7 +32,8 @@ final class InMemoryRegistry(
     writeFaults: Map[String, Seq[WriteFault]] = Map.empty,
     namesVersion: Boolean = true,
     incompatible: Map[String, Seq[String]] = Map.empty,
-) extends PublishingRegistry {
+    levels: Map[String, String] = Map.empty,
+) extends PublishingRegistry, AdministeredRegistry {
   private val recorded = new ConcurrentLinkedQueue[RegistryCall]
   private val stored   = new AtomicReference(schemas.toVector)
   private val faults   = new AtomicReference(writeFaults)
@@ -76,6 +79,12 @@ final class InMemoryRegistry(
     recorded.add(call)
     failures.get(call).toLeft(incompatible.getOrElse(subject, Seq.empty))
   }
+
+  def versions(subject: String, deleted: Boolean): Either[RegistryError, Seq[Int]] =
+    answer(RegistryCall.Versions(subject, deleted), Some(stored.get.filter(_.subject == subject).map(_.version)))
+
+  def level(subject: Option[String]): Either[RegistryError, Option[String]] =
+    answer(RegistryCall.Level(subject), Some(subject.flatMap(levels.get)))
 
   def close(): Unit = ()
 
