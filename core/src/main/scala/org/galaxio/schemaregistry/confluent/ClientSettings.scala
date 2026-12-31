@@ -28,6 +28,12 @@ final case class ClientSettings(
 
   def redact(text: String): String = secrets.foldLeft(text)(_.replace(_, "***"))
 
+  /** A subject as `build.sbt` writes it: under a context in the address the registry answers with the context in the name, and
+    * takes the name without it.
+    */
+  def unqualified(name: String): String =
+    urls.headOption.flatMap(ClientSettings.context).fold(name)(context => name.stripPrefix(s":$context:"))
+
   override def toString: String = s"ClientSettings(${urls.mkString(",")})"
 }
 
@@ -74,6 +80,15 @@ object ClientSettings {
   private[schemaregistry] def masked(url: String): String =
     split(url).fold("***") { case (scheme, login, rest) => scheme + login.fold("")(_ => "***@") + rest }
 
+  private val Context = ".*/contexts/([^/]+)/*".r
+
+  /** The context that an address names, as it stands in the names of its subjects: `.dev`. The default one names none. */
+  private def context(url: String): Option[String] =
+    Try(URI.create(url).getRawPath).toOption.collect { case Context(written) =>
+      "." + decoded(written).stripPrefix(":").stripSuffix(":").stripPrefix(".")
+    }
+      .filterNot(_ == ".")
+
   def from(
       urls: Seq[String],
       auth: Option[SchemaRegistryAuth],
@@ -88,6 +103,11 @@ object ClientSettings {
       written    = addresses.flatMap { case (_, login) => login }
       logins     = written.map(_.auth).distinct
       _         <- Either.cond(logins.sizeIs <= 1, (), "the addresses of schemaRegistryUrls have different logins")
+      _         <- Either.cond(
+                     addresses.map { case (address, _) => context(address) }.distinct.sizeIs <= 1,
+                     (),
+                     "the addresses of schemaRegistryUrls name different contexts",
+                   )
       _         <- auth.fold[Either[String, Unit]](Right(()))(usable)
       _         <- Either.cond(
                      logins.isEmpty || !(auth.exists(isBearer) || kept.keys.exists(bare(_).startsWith(Bearer))),

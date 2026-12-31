@@ -277,4 +277,31 @@ class ClientSettingsSpec extends AnyFlatSpec with Matchers with EitherValues {
 
     read(properties = properties).value.redact("word-and-more, word") shouldBe "***, ***"
   }
+
+  "A context in the address" should "be taken off the names the registry answers with" in {
+    val written = Seq(
+      "http://registry:8081/contexts/.dev",
+      "http://registry:8081/contexts/dev/",
+      "http://registry:8081/contexts/:.dev:",
+      "http://registry:8081/contexts/%3A.dev%3A",
+      "https://gateway/registry/contexts/.dev",
+    )
+
+    written.map(url => ClientSettings.from(Seq(url), None, Map.empty, 30.seconds).map(_.unqualified(":.dev:orders"))) shouldBe
+      written.map(_ => Right("orders"))
+  }
+
+  it should "leave the names alone when the address names none or the default one" in {
+    val written = Seq("http://registry:8081", "http://registry:8081/contexts/:.:", "http://contexts/dev")
+
+    written.map(url => ClientSettings.from(Seq(url), None, Map.empty, 30.seconds).map(_.unqualified(":.dev:orders"))) shouldBe
+      written.map(_ => Right(":.dev:orders"))
+  }
+
+  it should "be one for all the addresses of a build" in {
+    ClientSettings.from(Seq("http://one/contexts/.dev", "http://two/contexts/dev"), None, Map.empty, 30.seconds) shouldBe
+      a[Right[?, ?]]
+    ClientSettings.from(Seq("http://one/contexts/.dev", "http://two"), None, Map.empty, 30.seconds) shouldBe
+      Left("the addresses of schemaRegistryUrls name different contexts")
+  }
 }

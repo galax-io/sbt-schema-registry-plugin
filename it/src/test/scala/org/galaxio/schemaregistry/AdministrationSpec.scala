@@ -6,6 +6,7 @@ import org.scalatest.matchers.should.Matchers
 import org.scalatest.{BeforeAndAfterAll, EitherValues}
 
 import scala.concurrent.duration.*
+import scala.util.Using
 
 class AdministrationSpec extends AnyFlatSpec with Matchers with EitherValues with BeforeAndAfterAll {
 
@@ -33,5 +34,17 @@ class AdministrationSpec extends AnyFlatSpec with Matchers with EitherValues wit
     registry.level(None).value shouldBe Some("BACKWARD")
     registry.level(Some(subject)).value shouldBe None
     registry.level(Some("administration-none")).value shouldBe None
+  }
+
+  it should "name the subjects of a context in the address as build.sbt writes them" in {
+    RegistryStack.register(
+      ":.administration:administration-scoped",
+      "AVRO",
+      """{"type":"record","name":"Scoped","namespace":"it","fields":[{"name":"a","type":"string"}]}""",
+    )
+    val settings = ClientSettings.from(Seq(s"${RegistryStack.url}/contexts/.administration"), None, Map.empty, 30.seconds).value
+
+    Using.resource(ConfluentRegistry(settings))(_.subjects()).value shouldBe Seq("administration-scoped")
+    registry.subjects().value should contain(":.administration:administration-scoped")
   }
 }

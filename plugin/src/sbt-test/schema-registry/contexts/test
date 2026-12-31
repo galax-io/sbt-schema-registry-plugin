@@ -1,0 +1,25 @@
+> seed
+# a pattern finds the subjects of the context, and their files have plain names
+> schemaRegistryDownload
+> inside
+# without the dot the registry takes the same context
+> set schemaRegistryUrls := Seq(s"${Scenario.proxy.url}/contexts/${Scenario.prefix}")
+> set schemaRegistryTargetFolder := baseDirectory.value / "dotless"
+> schemaRegistryDownload
+> dotless
+# the listing shows the names as build.sbt writes them
+> schemaRegistryListSubjects
+> listed
+# siblings are registered and checked inside the context
+> set schemaRegistryRegistrations := Seq(SchemaRegistration(Scenario.subject("order"), baseDirectory.value / "schemas" / "order.avsc", Seq(SchemaReference("it.Line", Scenario.subject("line")))), SchemaRegistration(Scenario.subject("line"), baseDirectory.value / "schemas" / "line.avsc"))
+> schemaRegistryTestCompatibility
+> schemaRegistryRegister
+> registered
+> incompatible
+-> schemaRegistryTestCompatibility
+# without a context the names stay full
+> set schemaRegistryUrls := Seq(Scenario.proxy.url)
+> set schemaRegistryTargetFolder := baseDirectory.value / "outside"
+> schemaRegistryDownload
+> schemaRegistryListSubjects
+> outside

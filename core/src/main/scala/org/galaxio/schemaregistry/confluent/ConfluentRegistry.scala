@@ -46,7 +46,9 @@ final class ConfluentRegistry(settings: ClientSettings) extends PublishingRegist
     asked(s"reading the latest version of $subject")(reads.rest.getLatestVersion(subject)).flatMap(ConfluentRegistry.toSchema)
 
   def subjects(): Either[RegistryError, Seq[String]] =
-    asked("listing the subjects")(reads.rest.getAllSubjects()).flatMap(ConfluentRegistry.toSubjects)
+    asked("listing the subjects")(reads.rest.getAllSubjects())
+      .flatMap(ConfluentRegistry.toSubjects)
+      .map(_.map(settings.unqualified))
 
   def register(subject: String, draft: Draft): Either[RegistryError, Registered] = {
     val (address, outcome) = sent(subject, draft, writers.size - 1)
