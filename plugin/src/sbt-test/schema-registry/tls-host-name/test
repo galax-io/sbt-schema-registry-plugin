@@ -51,3 +51,9 @@
 > schemaRegistryRegister
 > nothingSent
 > reached
+# an address written twice does not keep a write from the ones after it
+> set schemaRegistryUrls := Seq(Tls.foreign.url, Tls.foreign.url, Tls.own.url)
+> forget
+> schemaRegistryRegister
+> nothingSent
+> reached
