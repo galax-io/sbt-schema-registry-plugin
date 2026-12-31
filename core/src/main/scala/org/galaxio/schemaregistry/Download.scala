@@ -48,7 +48,7 @@ object Download {
                       config.targetFolder,
                       config.cleanup,
                       config.parallelism,
-                      identity(settings.urls, config.properties),
+                      identity(settings.urls, settings.configs),
                       _,
                     ),
                   )

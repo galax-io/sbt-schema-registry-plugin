@@ -9,6 +9,7 @@ import io.confluent.kafka.schemaregistry.client.rest.exceptions.RestClientExcept
 
 import java.io.{EOFException, IOException}
 import java.net.{SocketException, SocketTimeoutException, UnknownHostException}
+import java.util.function.BiFunction
 import javax.net.ssl.{SSLHandshakeException, SSLPeerUnverifiedException}
 import scala.annotation.tailrec
 import scala.jdk.CollectionConverters.*
@@ -97,12 +98,26 @@ object ConfluentRegistry {
   private val NoSubject    = 40401
   private val NoSuchSchema = 40403
   private val CausesAtMost = 8
+  private val AllowedUrls  = "org.apache.kafka.sasl.oauthbearer.allowed.urls"
 
   /** A client that fits the settings, or why one cannot be built. */
   private[schemaregistry] def opened(settings: ClientSettings): Either[String, ConfluentRegistry] =
-    Try(ConfluentRegistry(settings)).toEither.left.map(failure =>
-      settings.redact(s"the registry client cannot be set up: ${failure.getMessage}"),
-    )
+    Try {
+      settings.tokenAddress.foreach(allow)
+      ConfluentRegistry(settings)
+    }.toEither.left.map(failure => settings.redact(s"the registry client cannot be set up: ${failure.getMessage}"))
+
+  /** Kafka asks for a token only at an address on this list, which is empty until someone names one. The address the build
+    * names is put on it, beside what is there, and stays for as long as the JVM of sbt lives.
+    */
+  private def allow(address: String): Unit = {
+    val added: BiFunction[Object, Object, Object] = (listed, one) => {
+      val entries = listed.toString.split(',').toSeq.map(_.trim).filter(_.nonEmpty)
+      if (entries.contains(one.toString)) listed else (entries :+ one.toString).mkString(",")
+    }
+    System.getProperties.merge(AllowedUrls, address, added)
+    ()
+  }
 
   private[confluent] def error(what: String, cause: Throwable, redact: String => String = identity): RegistryError = {
     val message = redact(s"$what failed: ${cause.getClass.getSimpleName}: ${cause.getMessage}")

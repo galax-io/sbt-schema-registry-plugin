@@ -89,6 +89,91 @@ class ClientSettingsSpec extends AnyFlatSpec with Matchers with EitherValues {
     read().value.configs shouldBe empty
   }
 
+  private val oauth = new SchemaRegistryAuth.OAuth("https://idp.example/token", "build", "client-shh")
+
+  private def bearer(settings: ClientSettings): Map[String, String] =
+    settings.configs.filter { case (name, _) => name.contains("bearer.auth.") }
+
+  "A bearer token" should "be sent as a static one, in place of the keys of the properties that say otherwise" in {
+    val properties = Map(
+      "schema.registry.bearer.auth.token" -> "other",
+      "bearer.auth.credentials.source"    -> "OAUTHBEARER",
+      "bearer.auth.logical.cluster"       -> "lsrc-9",
+    )
+    val settings   = read(auth = Some(SchemaRegistryAuth.BearerToken("jwt-value")), properties = properties).value
+
+    bearer(settings) shouldBe Map(
+      "bearer.auth.credentials.source" -> "STATIC_TOKEN",
+      "bearer.auth.token"              -> "jwt-value",
+      "bearer.auth.logical.cluster"    -> "lsrc-9",
+    )
+  }
+
+  "OAuth" should "be sent as the client credentials for the token address, without what was not given" in {
+    bearer(read(auth = Some(oauth)).value) shouldBe Map(
+      "bearer.auth.credentials.source"  -> "OAUTHBEARER",
+      "bearer.auth.issuer.endpoint.url" -> "https://idp.example/token",
+      "bearer.auth.client.id"           -> "build",
+      "bearer.auth.client.secret"       -> "client-shh",
+    )
+  }
+
+  it should "be sent with the scope, the logical cluster and the identity pool when they are given" in {
+    val all = oauth.copy(scope = Some("schema-registry"), logicalCluster = Some("lsrc-1"), identityPoolId = Some("pool-1"))
+
+    bearer(read(auth = Some(all)).value) should contain allOf (
+      "bearer.auth.scope"            -> "schema-registry",
+      "bearer.auth.logical.cluster"  -> "lsrc-1",
+      "bearer.auth.identity.pool.id" -> "pool-1",
+    )
+  }
+
+  "A bearer authentication that cannot work" should "be refused, naming what is wrong and no secret" in {
+    Seq(
+      SchemaRegistryAuth.BearerToken("")                                          -> "bearer token",
+      SchemaRegistryAuth.BearerToken("jwt value")                                 -> "bearer token",
+      SchemaRegistryAuth.BearerToken("jwt-value\n")                               -> "bearer token",
+      oauth.copy(clientId = "")                                                   -> "client id",
+      oauth.copy(clientSecret = "")                                               -> "client secret",
+      oauth.copy(tokenEndpoint = "ftp://idp.example/token")                       -> "token address",
+      oauth.copy(tokenEndpoint = "idp.example/token")                             -> "token address",
+      oauth.copy(tokenEndpoint = "https://idp.example/a,https://other.example/b") -> "token address",
+      oauth.copy(logicalCluster = Some("lsrc\t1"))                                -> "logical cluster",
+    ).foreach { case (auth, named) =>
+      val error = read(auth = Some(auth)).left.value
+
+      error should include(named)
+      (error should not).include("jwt")
+      (error should not).include("client-shh")
+    }
+  }
+
+  it should "be refused beside a login in an address" in {
+    Seq(SchemaRegistryAuth.BearerToken("jwt-value"), oauth).foreach { auth =>
+      val error = read(urls = Seq("http://a:pass-word@first:8081"), auth = Some(auth)).left.value
+
+      error should include("login")
+      (error should not).include("pass-word")
+    }
+  }
+
+  "A token or a client secret of the authentication" should "be starred in a message" in {
+    read(auth = Some(SchemaRegistryAuth.BearerToken("jwt-value"))).value.redact("sent jwt-value") shouldBe "sent ***"
+    read(auth = Some(oauth)).value.redact("sent client-shh") shouldBe "sent ***"
+  }
+
+  "The token address" should "be that of OAuth, typed or written in the properties, and none otherwise" in {
+    val written = Map(
+      "schema.registry.bearer.auth.credentials.source"  -> "OAUTHBEARER",
+      "schema.registry.bearer.auth.issuer.endpoint.url" -> "https://written.example/token",
+    )
+
+    read(auth = Some(oauth)).value.tokenAddress shouldBe Some("https://idp.example/token")
+    read(properties = written).value.tokenAddress shouldBe Some("https://written.example/token")
+    read(auth = Some(SchemaRegistryAuth.BearerToken("jwt-value")), properties = written).value.tokenAddress shouldBe None
+    read().value.tokenAddress shouldBe None
+  }
+
   private def userInfo(settings: ClientSettings): Map[String, String] =
     settings.configs.filter { case (name, _) => name.contains("basic.auth.") }
 

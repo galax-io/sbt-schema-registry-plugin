@@ -88,4 +88,20 @@ class ConfluentRegistrySpec extends AnyFlatSpec with Matchers with EitherValues 
       }
     }
   }
+
+  "The token address of OAuth" should "be added to Kafka's list once, beside what is already there" in {
+    val allowed  = "org.apache.kafka.sasl.oauthbearer.allowed.urls"
+    val before   = sys.props.get(allowed)
+    val token    = "http://127.0.0.1:1/token"
+    val auth     = Some(SchemaRegistryAuth.OAuth(token, "build", "client-shh"))
+    val settings = ClientSettings.from(Seq("http://127.0.0.1:1"), auth, Map.empty, 1.second).value
+
+    sys.props.update(allowed, "https://other.example/token")
+    try {
+      ConfluentRegistry.opened(settings).value.close()
+      ConfluentRegistry.opened(settings).value.close()
+
+      sys.props.get(allowed) shouldBe Some(s"https://other.example/token,$token")
+    } finally before.fold(sys.props.remove(allowed))(sys.props.put(allowed, _)): Unit
+  }
 }

@@ -1,7 +1,7 @@
 package org.galaxio.schemaregistry
 package confluent
 
-import java.net.URLDecoder
+import java.net.{URI, URLDecoder}
 import java.nio.charset.StandardCharsets.UTF_8
 import scala.concurrent.duration.*
 import scala.util.Try
@@ -17,6 +17,15 @@ final case class ClientSettings(
     secrets: Seq[String],
 ) {
 
+  /** Where the client asks for its token, when it takes one by OAuth. */
+  def tokenAddress: Option[String] = {
+    val written: String => Option[String] = key => configs.get(ClientSettings.Namespace + key).orElse(configs.get(key))
+
+    written(ClientSettings.Source)
+      .filter(_.equalsIgnoreCase(ClientSettings.OAuthSource))
+      .flatMap(_ => written(ClientSettings.Issuer))
+  }
+
   def redact(text: String): String = secrets.foldLeft(text)(_.replace(_, "***"))
 
   override def toString: String = s"ClientSettings(${urls.mkString(",")})"
@@ -25,6 +34,10 @@ final case class ClientSettings(
 object ClientSettings {
 
   private val Namespace   = "schema.registry."
+  private val Bearer      = "bearer.auth."
+  private val Source      = "bearer.auth.credentials.source"
+  private val Issuer      = "bearer.auth.issuer.endpoint.url"
+  private val OAuthSource = "OAUTHBEARER"
   private val Retries     = "max.retries"
   private val Connect     = "http.connect.timeout.ms"
   private val Read        = "http.read.timeout.ms"
@@ -75,10 +88,12 @@ object ClientSettings {
       written    = addresses.flatMap { case (_, login) => login }
       logins     = written.map(_.auth).distinct
       _         <- Either.cond(logins.sizeIs <= 1, (), "the addresses of schemaRegistryUrls have different logins")
+      _         <- auth.fold[Either[String, Unit]](Right(()))(usable)
       _         <- Either.cond(
-                     logins.isEmpty || !kept.keys.exists(bare(_).startsWith("bearer.auth.")),
+                     logins.isEmpty || !(auth.exists(isBearer) || kept.keys.exists(bare(_).startsWith(Bearer))),
                      (),
-                     "an address of schemaRegistryUrls has a login, which cannot be used with bearer.auth.* properties",
+                     "an address of schemaRegistryUrls has a login, which cannot be used with a bearer token, OAuth " +
+                       "or bearer.auth.* properties",
                    )
       connect   <- shortest(taken, Connect, share.min(ConnectMost))
       read      <- shortest(taken, Read, share)
@@ -90,7 +105,11 @@ object ClientSettings {
   }
 
   private def secrets(auths: Seq[SchemaRegistryAuth], written: Seq[String], properties: Map[String, String]): Seq[String] = {
-    val passwords = auths.map { case SchemaRegistryAuth.BasicAuth(_, password) => password }
+    val passwords = auths.map {
+      case SchemaRegistryAuth.BasicAuth(_, password)       => password
+      case SchemaRegistryAuth.BearerToken(token)           => token
+      case SchemaRegistryAuth.OAuth(_, _, secret, _, _, _) => secret
+    }
     val values    = properties.toSeq.flatMap {
       case (key, value) if bare(key).endsWith(UserInfo) => Seq(value, value.dropWhile(_ != ':').drop(1))
       case (key, value) if holdsSecret(key)             => Seq(value)
@@ -99,6 +118,42 @@ object ClientSettings {
 
     (passwords ++ written ++ values).filter(_.nonEmpty).distinct.sortBy(-_.length)
   }
+
+  private val isBearer: SchemaRegistryAuth => Boolean = {
+    case SchemaRegistryAuth.BasicAuth(_, _)                                             => false
+    case SchemaRegistryAuth.BearerToken(_) | SchemaRegistryAuth.OAuth(_, _, _, _, _, _) => true
+  }
+
+  /** Why the authentication of the build cannot work, without any request and without its secret. */
+  private def usable(auth: SchemaRegistryAuth): Either[String, Unit] =
+    auth match {
+      case SchemaRegistryAuth.BasicAuth(_, _)                                       => Right(())
+      case SchemaRegistryAuth.BearerToken(token)                                    =>
+        Either.cond(
+          token.nonEmpty && !token.exists(char => char.isWhitespace || char.isControl),
+          (),
+          "schemaRegistryAuth has a bearer token that is empty or has a space",
+        )
+      case SchemaRegistryAuth.OAuth(endpoint, client, secret, scope, cluster, pool) =>
+        for {
+          _ <- Either.cond(web(endpoint), (), "the token address of schemaRegistryAuth is not one http or https address")
+          _ <- Either.cond(client.nonEmpty, (), "schemaRegistryAuth has an empty client id")
+          _ <- Either.cond(secret.nonEmpty, (), "schemaRegistryAuth has an empty client secret")
+          _ <- Seq("scope" -> scope, "logical cluster" -> cluster, "identity pool id" -> pool).collectFirst {
+                 case (name, Some(value)) if value.exists(_.isControl) => name
+               }
+                 .map(name => s"the $name of schemaRegistryAuth has a control character")
+                 .toLeft(())
+        } yield ()
+    }
+
+  /** One address that Kafka's list can hold: that list is split at commas. */
+  private def web(address: String): Boolean =
+    !address.exists(char => char == ',' || char.isWhitespace || char.isControl) &&
+      Try(URI.create(address)).toOption.exists { uri =>
+        Option(uri.getScheme).exists(scheme => scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https")) &&
+        Option(uri.getRawAuthority).exists(_.nonEmpty)
+      }
 
   private def parsed(urls: Seq[String]): Either[String, Seq[(String, Option[Login])]] =
     urls.foldLeft[Either[String, Vector[(String, Option[Login])]]](Right(Vector.empty)) { (done, url) =>
@@ -126,9 +181,30 @@ object ClientSettings {
   private def decoded(text: String): String = URLDecoder.decode(text.replace("+", "%2B"), UTF_8)
 
   private def configured(auth: Option[SchemaRegistryAuth], kept: Map[String, String]): Map[String, String] = {
-    val authenticated = auth.fold(kept) { case SchemaRegistryAuth.BasicAuth(user, password) =>
-      kept.filterNot { case (key, _) => bare(key).startsWith("basic.auth.") } ++
-        Map("basic.auth.credentials.source" -> "USER_INFO", "basic.auth.user.info" -> s"$user:$password")
+    def replaced(ours: Map[String, String]): Map[String, String] =
+      kept.filterNot { case (key, _) => ours.contains(bare(key)) } ++ ours
+
+    val authenticated = auth.fold(kept) {
+      case SchemaRegistryAuth.BasicAuth(user, password)                             =>
+        kept.filterNot { case (key, _) => bare(key).startsWith("basic.auth.") } ++
+          Map("basic.auth.credentials.source" -> "USER_INFO", "basic.auth.user.info" -> s"$user:$password")
+      case SchemaRegistryAuth.BearerToken(token)                                    =>
+        replaced(Map(Source -> "STATIC_TOKEN", "bearer.auth.token" -> token))
+      case SchemaRegistryAuth.OAuth(endpoint, client, secret, scope, cluster, pool) =>
+        val optional = Seq(
+          "bearer.auth.scope"            -> scope,
+          "bearer.auth.logical.cluster"  -> cluster,
+          "bearer.auth.identity.pool.id" -> pool,
+        ).collect { case (key, Some(value)) => key -> value }
+
+        replaced(
+          Map(
+            Source                      -> OAuthSource,
+            Issuer                      -> endpoint,
+            "bearer.auth.client.id"     -> client,
+            "bearer.auth.client.secret" -> secret,
+          ) ++ optional,
+        )
     }
 
     if (authenticated.isEmpty) authenticated
