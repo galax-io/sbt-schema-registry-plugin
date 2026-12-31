@@ -1,6 +1,6 @@
 # sbt keys
 
-The plugin is enabled in every project. Its types, `RegistrySubject`, `SchemaRegistration`, `SchemaReference`, `SchemaKind` and `SchemaRegistryAuth`, need no import.
+The plugin is enabled in every project. Its types, `RegistrySubject`, `SchemaRegistration`, `SchemaReference`, `SchemaKind`, `SchemaRegistryAuth` and `CompatibilityLevel`, need no import.
 
 ## Tasks
 
@@ -11,8 +11,11 @@ The plugin is enabled in every project. Its types, `RegistrySubject`, `SchemaReg
 | `schemaRegistryValidate` | `Unit` | Parses the registrations. Reads the registry only for references with a version. |
 | `schemaRegistryTestCompatibility` | `Unit` | Asks the registry whether it would accept the registrations. |
 | `schemaRegistryRegister` | `Unit` | Registers the schemas, a referred one before those that refer to it. |
+| `schemaRegistryListSubjects` | `Unit` | Lists the subjects with their versions and levels. |
+| `schemaRegistrySetCompatibility` | `Unit` | Writes the global level and then the levels of the subjects. |
+| `schemaRegistryDelete` | input | `<subject> [<version>] [--permanent]`: deletes softly, or for good what is soft-deleted. Runs in the current project only. |
 
-The last three write no files. `Validate` and `TestCompatibility` write nothing to the registry.
+Only the two download tasks write files. Only `Register`, `SetCompatibility` and `Delete` write to the registry. See [look after a registry](../how-to/manage-registry.md).
 
 ## Compile and Test
 
@@ -24,17 +27,20 @@ When both have one folder, the task of `Test` returns the files of `Compile` if 
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `schemaRegistryUrls` | `Seq[String]` | `Seq("http://localhost:8081")` | Addresses of one registry. An address that does not answer is skipped for the next one. |
+| `schemaRegistryUrls` | `Seq[String]` | `Seq("http://localhost:8081")` | Addresses of one registry, or of one context of it (`…/contexts/.dev`). An address that does not answer is skipped for the next one. |
 | `schemaRegistrySubjects` | `Seq[RegistrySubject]` | empty | What to download. An empty list downloads nothing and warns. |
 | `schemaRegistryTargetFolder` | `File` | `target.value / "schemas"`; for `Test`, `target.value / "test-schemas"` | Where the files are written. Another folder set without a configuration holds for both. |
 | `schemaRegistryCleanup` | `Boolean` | `false` | Removes the files the plugin wrote for schemas that are no longer needed. |
 | `schemaRegistryTimeout` | `FiniteDuration` | `60.seconds` | How long one request may take, with all its retries. |
 | `schemaRegistryRetries` | `Int` | `3` | How often a failure that may pass is tried again, 0 to 10. |
 | `schemaRegistryParallelism` | `Int` | `4` | How many schemas are read at once, 1 to 32. |
-| `schemaRegistryAuth` | `Option[SchemaRegistryAuth]` | `None` | `Some(SchemaRegistryAuth.BasicAuth(user, password))`. |
+| `schemaRegistryAuth` | `Option[SchemaRegistryAuth]` | `None` | `BasicAuth(user, password)`, `BearerToken(token)` or `OAuth(tokenEndpoint, clientId, clientSecret)`, see [connect to a secured registry](../how-to/connect-secured-registry.md). |
 | `schemaRegistryProperties` | `Map[String, String]` | empty | Settings of the Confluent client. |
 | `schemaRegistryRegistrations` | `Seq[SchemaRegistration]` | empty | What to publish. An empty list publishes nothing and warns. |
 | `schemaRegistryNormalize` | `Boolean` | `false` | The registry normalizes the schemas it is given. |
+| `schemaRegistrySubjectFilter` | `Option[String]` | `None` | Lists only the subjects whose name holds this, in any case of letters. |
+| `schemaRegistryCompatibility` | `Map[String, CompatibilityLevel]` | empty | The level of each of these subjects. |
+| `schemaRegistryGlobalCompatibility` | `Option[CompatibilityLevel]` | `None` | The level of the registry, or of the context of its address. |
 
 Every setting is checked before the first request.
 
@@ -62,8 +68,8 @@ A subject that is also listed by name is not downloaded again because a pattern 
 
 ## Retries and time limits
 
-Network failures, `429` and `5xx` answers are tried again after 100 ms, then after twice as long, as long as the pause fits into `schemaRegistryTimeout`. Other answers are not tried again. A registration that failed this way is looked up first and sent again only when the registry does not hold it and `schemaRegistryTimeout` has not passed. A registration that ran out of time may still have been written. The retries of the Confluent client are turned off: `max.retries` in `schemaRegistryProperties` has no effect. A shorter `http.connect.timeout.ms` or `http.read.timeout.ms` there is used.
+Network failures, `429` and `5xx` answers are tried again after 100 ms, then after twice as long, as long as the pause fits into `schemaRegistryTimeout`. Other answers are not tried again. A write that failed this way (a registration, a level or a deletion) is looked up first and sent again only when the registry has not done it and `schemaRegistryTimeout` has not passed. A write that ran out of time may still have been done. The retries of the Confluent client are turned off: `max.retries` in `schemaRegistryProperties` has no effect. A shorter `http.connect.timeout.ms` or `http.read.timeout.ms` there is used.
 
 ## Secrets
 
-Passwords and the values of properties whose names say they hold a secret are replaced with `***` in the messages of the plugin.
+Passwords, tokens, client secrets and the values of properties whose names say they hold a secret are replaced with `***` in the messages of the plugin.

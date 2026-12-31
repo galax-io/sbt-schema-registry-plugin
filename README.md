@@ -7,7 +7,7 @@
 
 An sbt 2 plugin that downloads Avro, Protobuf and JSON Schema definitions from a Confluent Schema Registry, with everything they refer to, and publishes yours in the order of their references.
 
-This branch is version 2, which is being built: it downloads, validates, checks compatibility and registers. The listing of subjects comes in a later 2.x release. Until then use 1.x for it: its [documentation](https://github.com/galax-io/sbt-schema-registry-plugin/blob/release/1.13.0/docs/README.md) and code are on the `release/1.*` branches.
+This branch is version 2, which is not released yet. The released plugin is 1.x: its [documentation](https://github.com/galax-io/sbt-schema-registry-plugin/blob/release/1.13.0/docs/README.md) and code are on the `release/1.*` branches.
 
 ## Installation
 
@@ -56,6 +56,16 @@ sbt schemaRegistryRegister            # publish, `shop-money` first
 ```
 
 `schemaRegistryValidate` needs the parsers of Confluent for Protobuf and JSON Schema in `project/plugins.sbt`; registration and the compatibility check need none. With `schemaRegistryNormalize := true` the registry normalizes what it is given, which can give a subject a new version. More in [publish schemas](docs/how-to/publish-schemas.md).
+
+## Look after the registry
+
+```bash
+sbt schemaRegistryListSubjects                    # names, versions, compatibility levels
+sbt schemaRegistrySetCompatibility                # the levels written in build.sbt
+sbt "schemaRegistryDelete orders-value"           # softly; add --permanent afterwards
+```
+
+More in [look after a registry](docs/how-to/manage-registry.md). OAuth and bearer tokens are in [connect to a secured registry](docs/how-to/connect-secured-registry.md).
 
 ## Schemas of the tests
 
@@ -111,7 +121,8 @@ The settings around these lines, and those for the tests, are in [use the schema
 | `schemaRegistryRegister`, the list in the written order | the same key, in the order of the references |
 | `schemaRegistryTestCompatibility`, against the latest version | the same key, against the versions the level of the subject names |
 | none | `schemaRegistryValidate`, `schemaRegistryNormalize` |
-| `schemaRegistryListSubjects`, `schemaRegistrySubjectFilter` | later 2.x release |
+| `schemaRegistryListSubjects`, `schemaRegistrySubjectFilter` | the same keys |
+| none | `schemaRegistrySetCompatibility`, `schemaRegistryDelete`, `SchemaRegistryAuth.OAuth` and `BearerToken` |
 
 `schemaRegistryTimeout` is a `FiniteDuration`; add `import scala.concurrent.duration.*` to `build.sbt` to write `30.seconds`.
 
@@ -128,7 +139,7 @@ A subject with a character that Windows refuses, such as the `:` of a context, g
 ## Documentation
 
 - [Getting started](docs/tutorials/getting-started.md)
-- How-to: [use the schemas in a build](docs/how-to/use-schemas-in-build.md), [publish schemas](docs/how-to/publish-schemas.md), [connect to a secured registry](docs/how-to/connect-secured-registry.md)
+- How-to: [use the schemas in a build](docs/how-to/use-schemas-in-build.md), [publish schemas](docs/how-to/publish-schemas.md), [look after a registry](docs/how-to/manage-registry.md), [connect to a secured registry](docs/how-to/connect-secured-registry.md)
 - Reference: [sbt keys](docs/reference/sbt-keys.md), [files of the target folder](docs/reference/files.md)
 - [How a download works](docs/explanation/download.md)
 

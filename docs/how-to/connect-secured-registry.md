@@ -37,6 +37,39 @@ schemaRegistryProperties += "schema.registry.ssl.endpoint.identification.algorit
 
 Without the check, anyone who can get between the build and the registry, and holds any certificate the client trusts, can read the password and replace schemas.
 
-## Confluent Cloud and bearer tokens
+## OAuth
 
-Put the client settings in `schemaRegistryProperties`, under the names of the [Confluent client](https://docs.confluent.io/platform/current/schema-registry/sr-client-configs.html). A login in an address cannot be used together with `bearer.auth.*`.
+The build asks the token server for a token with its client id and secret, and sends the token to the registry:
+
+```scala
+schemaRegistryAuth := Some(
+  SchemaRegistryAuth.OAuth(
+    tokenEndpoint = "https://idp.example.com/oauth2/token",
+    clientId = "build",
+    clientSecret = sys.env("SCHEMA_REGISTRY_CLIENT_SECRET"),
+  ),
+)
+```
+
+`scope`, `logicalCluster` and `identityPoolId` are optional; Confluent Cloud needs the last two:
+
+```scala
+SchemaRegistryAuth.OAuth(
+  tokenEndpoint,
+  clientId,
+  clientSecret,
+  scope = Some("schema-registry"),
+  logicalCluster = Some("lsrc-12345"),
+  identityPoolId = Some("pool-abcd"),
+)
+```
+
+The Kafka client asks for a token only at an address on its list `org.apache.kafka.sasl.oauthbearer.allowed.urls`. The plugin adds the address of `tokenEndpoint` to that system property of the JVM of sbt, beside what is there, so no flag is needed.
+
+## A bearer token you already have
+
+```scala
+schemaRegistryAuth := Some(SchemaRegistryAuth.BearerToken(sys.env("SCHEMA_REGISTRY_TOKEN")))
+```
+
+A login in an address cannot be used together with a bearer token or OAuth. Other settings of the Confluent client for authentication go to `schemaRegistryProperties`, under the names of the [Confluent client](https://docs.confluent.io/platform/current/schema-registry/sr-client-configs.html).
