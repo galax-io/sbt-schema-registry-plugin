@@ -175,14 +175,14 @@ jobs:
         with:
           java-version: ${{ matrix.java }}
       # `testFull`: sbt 2 caches `test`, and a cached result must not stand for a run.
-      - name: Unit tests with coverage
+      - name: Unit and integration tests with coverage
         if: matrix.java == '17'
-        run: sbt coverage testFull coverageAggregate coverageOff
-      - name: Unit tests
+        run: sbt coverage testFull it/testFull coverageAggregate coverageOff
+      - name: Unit and integration tests
         if: matrix.java != '17'
-        run: sbt testFull
-      - name: Integration tests and benchmarks compilation
-        run: sbt it/testFull benchmarks/Jmh/compile
+        run: sbt testFull it/testFull
+      - name: Benchmarks compilation
+        run: sbt benchmarks/Jmh/compile
       - name: Check the published artifact
         run: |
           set -euo pipefail
