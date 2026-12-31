@@ -17,16 +17,16 @@ final case class ClientSettings(
     secrets: Seq[String],
 ) {
 
-  /** Where the client asks for its token, when it takes one by OAuth. */
-  def tokenAddress: Option[String] = {
-    val written: String => Option[String] = key => configs.get(ClientSettings.Namespace + key).orElse(configs.get(key))
-
-    written(ClientSettings.Source)
+  /** Where the client asks for its token, when it takes one by OAuth at one http or https address. */
+  def tokenAddress: Option[String] =
+    ClientSettings
+      .property(configs, ClientSettings.Source)
       .filter(_.equalsIgnoreCase(ClientSettings.OAuthSource))
-      .flatMap(_ => written(ClientSettings.Issuer))
-  }
+      .flatMap(_ => ClientSettings.property(configs, ClientSettings.Issuer))
+      .filter(ClientSettings.web)
 
-  def redact(text: String): String = secrets.foldLeft(text)(_.replace(_, "***"))
+  /** `text` without the secrets of the build and without `issued`, the tokens that the client got by itself. */
+  def redact(text: String, issued: Iterable[String] = Seq.empty): String = ClientSettings.starred(text, secrets ++ issued)
 
   /** A subject as `build.sbt` writes it: under a context in the address the registry answers with the context in the name, and
     * takes the name without it.
@@ -61,9 +61,30 @@ object ClientSettings {
 
   private[schemaregistry] def holdsSecret(key: String): Boolean = Secret.exists(bare(key).contains)
 
+  private def property(properties: Map[String, String], key: String): Option[String] =
+    properties.get(Namespace + key).orElse(properties.get(key))
+
+  /** `text` with every stretch that a secret covers starred, also where one secret is part of another or overlaps it. */
+  private def starred(text: String, secrets: Iterable[String]): String = {
+    val covered = secrets.toSeq.filter(_.nonEmpty).flatMap { secret =>
+      Iterator
+        .iterate(text.indexOf(secret))(from => text.indexOf(secret, from + 1))
+        .takeWhile(_ >= 0)
+        .map(from => (from, from + secret.length))
+    }
+    val merged  = covered.sorted.foldLeft(Vector.empty[(Int, Int)]) {
+      case (done :+ ((start, end)), (from, to)) if from < end => done :+ ((start, end.max(to)))
+      case (done, next)                                       => done :+ next
+    }
+
+    merged.foldRight(text) { case ((from, to), rest) => rest.substring(0, from) + "***" + rest.substring(to) }
+  }
+
   /** The properties as they may be written to a log. */
   private[schemaregistry] def shown(properties: Map[String, String]): Map[String, String] =
-    properties.map { case (key, value) => key -> (if (holdsSecret(key)) "***" else value) }
+    properties.map { case (key, value) =>
+      key -> (if (holdsSecret(key)) "***" else if (value.contains('@')) masked(value) else value)
+    }
 
   /** An address in its parts: the scheme, the login when it has one and the rest, which holds no `@`. A password that was not
     * percent-encoded can end the authority early and leave its tail in the rest, so such an address has no parts.
@@ -109,6 +130,12 @@ object ClientSettings {
                      "the addresses of schemaRegistryUrls name different contexts",
                    )
       _         <- auth.fold[Either[String, Unit]](Right(()))(usable)
+      _         <- Either.cond(
+                     !property(kept, Issuer).exists(hasLogin),
+                     (),
+                     "the token address in schemaRegistryProperties has a login, which is not sent: give the client id and " +
+                       "secret as bearer.auth.client.id and bearer.auth.client.secret",
+                   )
       _         <- Either.cond(
                      logins.isEmpty || !(auth.exists(isBearer) || kept.keys.exists(bare(_).startsWith(Bearer))),
                      (),
@@ -156,6 +183,11 @@ object ClientSettings {
         )
       case SchemaRegistryAuth.OAuth(endpoint, client, secret, scope, cluster, pool) =>
         for {
+          _ <- Either.cond(
+                 !hasLogin(endpoint),
+                 (),
+                 "the token address of schemaRegistryAuth has a login, which is not sent: give it as the client id and secret",
+               )
           _ <- Either.cond(web(endpoint), (), "the token address of schemaRegistryAuth is not one http or https address")
           _ <- Either.cond(client.nonEmpty, (), "schemaRegistryAuth has an empty client id")
           _ <- Either.cond(secret.nonEmpty, (), "schemaRegistryAuth has an empty client secret")
@@ -167,12 +199,14 @@ object ClientSettings {
         } yield ()
     }
 
+  private def hasLogin(address: String): Boolean = !split(address).exists { case (_, login, _) => login.isEmpty }
+
   /** One address that Kafka's list can hold: that list is split at commas. */
   private def web(address: String): Boolean =
     !address.exists(char => char == ',' || char.isWhitespace || char.isControl) &&
       Try(URI.create(address)).toOption.exists { uri =>
         Option(uri.getScheme).exists(scheme => scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https")) &&
-        Option(uri.getRawAuthority).exists(_.nonEmpty)
+        Option(uri.getRawAuthority).exists(host => host.nonEmpty && !host.startsWith(":") && !host.contains('@'))
       }
 
   private def parsed(urls: Seq[String]): Either[String, Seq[(String, Option[Login])]] =

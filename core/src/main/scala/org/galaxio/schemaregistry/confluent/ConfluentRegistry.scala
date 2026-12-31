@@ -23,7 +23,7 @@ final class ConfluentRegistry(settings: ClientSettings) extends PublishingRegist
 
   private val issued = ConcurrentHashMap.newKeySet[String]()
 
-  private def redact(text: String): String = issued.asScala.foldLeft(settings.redact(text))(_.replace(_, "***"))
+  private def redact(text: String): String = settings.redact(text, issued.asScala)
 
   private final class Client(urls: Seq[String]) extends AutoCloseable {
     val rest: RestService = RememberingRestService(urls, token => { val _ = issued.add(token) })

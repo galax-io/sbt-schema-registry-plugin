@@ -135,6 +135,7 @@ class ConfluentRegistrySpec extends AnyFlatSpec with Matchers with EitherValues 
       val provider = Map(
         "bearer.auth.credentials.source"    -> "CUSTOM",
         "bearer.auth.custom.provider.class" -> classOf[IssuingProvider].getName,
+        "ssl.keystore.password"             -> "que",
       )
       val settings =
         ClientSettings.from(Seq(s"http://127.0.0.1:${echo.getAddress.getPort}"), None, provider, 5.seconds).value

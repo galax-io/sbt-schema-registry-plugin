@@ -139,13 +139,37 @@ class ClientSettingsSpec extends AnyFlatSpec with Matchers with EitherValues {
       oauth.copy(tokenEndpoint = "idp.example/token")                             -> "token address",
       oauth.copy(tokenEndpoint = "https://idp.example/a,https://other.example/b") -> "token address",
       oauth.copy(logicalCluster = Some("lsrc\t1"))                                -> "logical cluster",
+      oauth.copy(tokenEndpoint = "https://me:word@idp.example/token")             -> "token address",
+      oauth.copy(tokenEndpoint = "https://@/token")                               -> "token address",
+      oauth.copy(tokenEndpoint = "https://:8080/token")                           -> "token address",
     ).foreach { case (auth, named) =>
       val error = read(auth = Some(auth)).left.value
 
       error should include(named)
       (error should not).include("jwt")
       (error should not).include("client-shh")
+      (error should not).include("word@")
     }
+  }
+
+  private def written(address: String): Map[String, String] =
+    Map("bearer.auth.credentials.source" -> "OAUTHBEARER", "bearer.auth.issuer.endpoint.url" -> address)
+
+  "A token address written in the properties" should "be refused when it has a login, without showing it" in {
+    val error = read(properties = written("https://me:word@idp.example/token")).left.value
+
+    error should include("has a login")
+    (error should not).include("word")
+  }
+
+  it should "not be put on the list of Kafka unless it is one http or https address" in {
+    Seq("file:///etc/passwd", "*", "", "https://a.example/token,https://b.example/token", " https://idp.example/token")
+      .map(address => read(properties = written(address)).value.tokenAddress) shouldBe Seq.fill(5)(None)
+  }
+
+  "Properties shown in a log" should "hide the login of an address in them" in {
+    ClientSettings.shown(written("https://me:word@idp.example/token")).values.mkString should
+      (include("***@idp.example/token") and not include "word")
   }
 
   it should "be refused beside a login in an address" in {
