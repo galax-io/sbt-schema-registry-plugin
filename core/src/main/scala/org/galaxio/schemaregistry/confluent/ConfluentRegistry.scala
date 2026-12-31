@@ -8,7 +8,7 @@ import io.confluent.kafka.schemaregistry.client.rest.entities.{Schema as RestSch
 import io.confluent.kafka.schemaregistry.client.rest.exceptions.RestClientException
 
 import java.io.{EOFException, IOException}
-import java.net.{SocketException, SocketTimeoutException, UnknownHostException}
+import java.net.{ConnectException, SocketException, SocketTimeoutException, UnknownHostException}
 import java.util.concurrent.ConcurrentHashMap
 import java.util.function.BiFunction
 import javax.net.ssl.{SSLHandshakeException, SSLPeerUnverifiedException}
@@ -74,8 +74,8 @@ final class ConfluentRegistry(settings: ClientSettings) extends PublishingRegist
     failed
   }
 
-  /** A write goes to the address that a read would ask now, and tells which one. A handshake that fails has sent nothing, so
-    * the write goes on to the next address at once, as a read does.
+  /** A write goes to the address that a read would ask now, and tells which one. A connection or a handshake that fails has
+    * sent nothing, so the write goes on to the next address at once, as a read does.
     */
   @tailrec private def sent[A](write: RestService => A, untried: Int): (String, Try[A]) = {
     val address = reads.rest.getBaseUrls.current()
@@ -141,7 +141,8 @@ final class ConfluentRegistry(settings: ClientSettings) extends PublishingRegist
 
     version match {
       case None         => _.deleteSubject(properties, subject, permanent)
-      case Some(number) => rest => java.util.List.of(rest.deleteSchemaVersion(properties, subject, number.toString, permanent))
+      case Some(number) =>
+        rest => java.util.Arrays.asList(rest.deleteSchemaVersion(properties, subject, number.toString, permanent))
     }
   }
 
@@ -196,8 +197,8 @@ object ConfluentRegistry {
     }
   }
 
-  /** A failed handshake, after which the registry has got nothing. */
-  private type NothingSent = SSLHandshakeException | SSLPeerUnverifiedException
+  /** A connection that was not made or a failed handshake, after which the registry has got nothing. */
+  private type NothingSent = ConnectException | UnknownHostException | SSLHandshakeException | SSLPeerUnverifiedException
 
   /** The failure of a write. An answer that is cut off or cannot be read says nothing about whether the registry wrote, so it
     * is one that may pass: the schema is looked up before it is written again.
@@ -284,7 +285,11 @@ object ConfluentRegistry {
     }
 
   private[confluent] def toVersions(answer: java.util.List[Integer]): Either[RegistryError, Seq[Int]] =
-    Option(answer).map(_.asScala.toSeq.map(_.intValue)).toRight(incomplete)
+    Option(answer)
+      .map(_.asScala.toSeq)
+      .filter(_.forall(Option(_).isDefined))
+      .map(_.map(_.intValue))
+      .toRight(incomplete)
 
   private[confluent] def toSubjects(answer: java.util.List[String]): Either[RegistryError, Seq[String]] =
     Option(answer).map(_.asScala.toSeq).filter(_.forall(Option(_).isDefined)).toRight(incomplete)

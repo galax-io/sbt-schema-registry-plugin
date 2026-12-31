@@ -88,14 +88,14 @@ lazy val root = (project in file("."))
       Scenario.expect("requests", Scenario.proxy.requests, Seq.empty[String])
     },
     once := Def.uncached {
-      Scenario.expect("deletions", Scenario.proxy.methods, Seq("DELETE"))
+      Scenario.expect("requests", Scenario.proxy.methods, Seq("GET", "DELETE"))
     },
     lose := Def.uncached {
       Scenario.proxy.reset()
       Scenario.proxy.loseAnswer(s"/subjects/$subject", 1)
     },
     askedOnce := Def.uncached {
-      Scenario.expect("requests", Scenario.proxy.methods, Seq("DELETE", "GET", "GET"))
+      Scenario.expect("requests", Scenario.proxy.methods, Seq("GET", "DELETE", "GET"))
       Scenario.expect("all versions", Scenario.allVersions(subject), "[1,2]")
       Scenario.proxy.restore()
     },

@@ -105,15 +105,16 @@ final class InMemoryRegistry(
       }
 
     failures.get(call).toLeft(()).flatMap { _ =>
+      def answered: Either[RegistryError, Deleted] =
+        if (targets.isEmpty) Left(missing)
+        else if (permanent && live.nonEmpty) Right(Deleted.StillLive("it is not soft-deleted"))
+        else if (!permanent && live.isEmpty) Right(Deleted.SoftAlready("it is soft-deleted"))
+        else Right(remove())
+
       nextFault(subject) match {
-        case Some(WriteFault.Fails(error))      => Left(error)
-        case Some(WriteFault.LostAnswer)        =>
-          remove()
-          Left(RegistryError.Transient("the answer is lost"))
-        case None if targets.isEmpty            => Left(missing)
-        case None if permanent && live.nonEmpty => Right(Deleted.StillLive("it is not soft-deleted"))
-        case None if !permanent && live.isEmpty => Right(Deleted.SoftAlready("it is soft-deleted"))
-        case None                               => Right(remove())
+        case Some(WriteFault.Fails(error)) => Left(error)
+        case Some(WriteFault.LostAnswer)   => answered.flatMap(_ => Left(RegistryError.Transient("the answer is lost")))
+        case None                          => answered
       }
     }
   }

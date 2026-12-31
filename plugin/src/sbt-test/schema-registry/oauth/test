@@ -19,9 +19,9 @@
 # a registry that repeats the token it was given does not get it printed
 > repeatToken
 > set schemaRegistryAuth := Some(SchemaRegistryAuth.BearerToken("static-token-value"))
-> refused
+> echoed
 > set schemaRegistryAuth := Some(SchemaRegistryAuth.OAuth(TokenServer.url, "build", TokenServer.secret))
-> refused
+> echoed
 > stopRepeating
 # a wrong secret is refused and never shown
 > set schemaRegistryAuth := Some(SchemaRegistryAuth.OAuth(TokenServer.url, "build", "wrong-secret"))
@@ -32,6 +32,8 @@
 > set schemaRegistryAuth := Some(SchemaRegistryAuth.BearerToken("two words"))
 > notAsked
 > set schemaRegistryAuth := Some(SchemaRegistryAuth.OAuth(TokenServer.url, "build", ""))
+> notAsked
+> set schemaRegistryAuth := Some(SchemaRegistryAuth.OAuth(TokenServer.url.replace("://", "://me:hunter2@"), "build", TokenServer.secret))
 > notAsked
 > set schemaRegistryAuth := Some(SchemaRegistryAuth.OAuth("ftp://127.0.0.1/token", "build", TokenServer.secret))
 > notAsked

@@ -149,4 +149,35 @@ class ConfluentRegistrySpec extends AnyFlatSpec with Matchers with EitherValues 
       }
     } finally echo.stop(0)
   }
+
+  "A write to an address that takes no connection" should "go on to the next one at once" in {
+    val up   = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+    up.createContext(
+      "/",
+      exchange => {
+        val body = """{"compatibility":"FULL"}""".getBytes(UTF_8)
+        exchange.getResponseHeaders.add("Content-Type", "application/vnd.schemaregistry.v1+json")
+        exchange.sendResponseHeaders(200, body.length.toLong)
+        exchange.getResponseBody.write(body)
+        exchange.close()
+      },
+    )
+    up.start()
+    val down = Using.resource(ServerSocket(0))(_.getLocalPort)
+
+    try {
+      val addresses = Seq(s"http://127.0.0.1:$down", s"http://127.0.0.1:${up.getAddress.getPort}")
+      val settings  = ClientSettings.from(addresses, None, Map.empty, 5.seconds).value
+
+      Using.resource(ConfluentRegistry.opened(settings).value)(
+        _.setLevel(Some("a"), CompatibilityLevel.Full).value shouldBe (),
+      )
+    } finally up.stop(0)
+  }
+
+  "An answer that names no number among its versions" should "be incomplete" in {
+    val answer = java.util.Arrays.asList[Integer](Integer.valueOf(1), None.orNull)
+
+    ConfluentRegistry.toVersions(answer).left.value.message should include("incomplete")
+  }
 }

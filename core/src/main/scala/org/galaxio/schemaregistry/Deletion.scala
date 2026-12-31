@@ -14,7 +14,7 @@ object Deletion {
   private val Empty   = PublicationReport(Seq.empty, Seq.empty, Seq.empty)
 
   def parsed(arguments: Seq[String]): Either[String, Removal] = {
-    val (flags, named) = arguments.partition(_.startsWith("--"))
+    val (flags, named) = arguments.partition(_.startsWith("-"))
     val versioned      = named.drop(1).map(_.toIntOption.filter(_ > 0))
 
     for {

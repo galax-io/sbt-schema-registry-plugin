@@ -25,6 +25,8 @@ class DeletionSpec extends AnyFlatSpec with Matchers with EitherValues {
       Seq.empty,
       Seq("--permanent"),
       Seq("a", "--force"),
+      Seq("-h"),
+      Seq("-p", "a"),
       Seq("a", "0"),
       Seq("a", "-1"),
       Seq("a", "latest"),

@@ -4,6 +4,7 @@ val bearerSent     = taskKey[Unit]("checks that every request carried the static
 val oauthSent      = taskKey[Unit]("checks that the token was fetched and sent")
 val optionalSent   = taskKey[Unit]("checks that the scope, the cluster and the pool were sent")
 val refused        = taskKey[Unit]("checks that the download fails and that no message holds a secret")
+val echoed             = taskKey[Unit]("checks that the token a registry repeats is starred")
 val notAsked       = taskKey[Unit]("checks that the download fails and that nothing was asked")
 val listedWithToken  = taskKey[Unit]("checks that the list was asked for with the token")
 val repeatToken      = taskKey[Unit]("makes the registry refuse and repeat the token it was given")
@@ -26,7 +27,7 @@ def messages(outcome: Result[Unit]): String =
   }
 
 def secretFree(what: String, text: String): Unit =
-  Seq(staticToken, "wrong-token", TokenServer.secret, "wrong-secret", TokenServer.token).foreach { secret =>
+  Seq(staticToken, "wrong-token", TokenServer.secret, "wrong-secret", TokenServer.token, "hunter2").foreach { secret =>
     Scenario.expect(s"a secret in $what: $text", text.contains(secret), false)
   }
 
@@ -74,6 +75,7 @@ optionalSent := Def.uncached {
 refused := Def.uncached {
   secretFree("a message", messages(schemaRegistryDownload.result.value))
   secretFree("schemaRegistryAuth", schemaRegistryAuth.value.toString)
+  Scenario.expect("a server was asked", Scenario.proxy.requests.nonEmpty || TokenServer.requests.nonEmpty, true)
   Scenario.proxy.reset()
   TokenServer.reset()
 }
@@ -111,4 +113,13 @@ listOthers := Def.uncached {
 
 listedOnce := Def.uncached {
   Scenario.expect("the list", System.getProperty(allowed), s"https://other.example/token,${TokenServer.url}")
+}
+
+echoed := Def.uncached {
+  val reason = messages(schemaRegistryDownload.result.value)
+  secretFree("a message", reason)
+  Scenario.expect(s"the token starred in $reason", reason.contains("refused: ***"), true)
+  Scenario.expect("the registry was asked", Scenario.proxy.requests.nonEmpty, true)
+  Scenario.proxy.reset()
+  TokenServer.reset()
 }
