@@ -162,6 +162,28 @@ class ClientSettingsSpec extends AnyFlatSpec with Matchers with EitherValues {
     (error should not).include("word")
   }
 
+  it should "be refused when either of its two keys has a login" in {
+    val both = written("https://me:word@idp.example/token") +
+      ("schema.registry.bearer.auth.issuer.endpoint.url" -> "https://idp.example/token")
+
+    val error = read(properties = both).left.value
+
+    error should include("has a login")
+    (error should not).include("word")
+  }
+
+  it should "be taken with an @ after the name of the server" in {
+    Seq("https://idp.example/tenants/@default/token", "https://idp.example:8443/token?audience=sr@prod").foreach { address =>
+      read(properties = written(address)).value.tokenAddress shouldBe Some(address)
+      read(auth = Some(oauth.copy(tokenEndpoint = address))).value.tokenAddress shouldBe Some(address)
+    }
+  }
+
+  it should "be refused when a password that was not percent-encoded ends the server name early" in {
+    read(properties = written("https://me:wo/rd@idp.example/token")).left.value should include("has a login")
+    read(auth = Some(oauth.copy(tokenEndpoint = "https://me:wo?rd@idp.example/token"))).left.value should include("has a login")
+  }
+
   it should "not be put on the list of Kafka unless it is one http or https address" in {
     Seq("file:///etc/passwd", "*", "", "https://a.example/token,https://b.example/token", " https://idp.example/token")
       .map(address => read(properties = written(address)).value.tokenAddress) shouldBe Seq.fill(5)(None)

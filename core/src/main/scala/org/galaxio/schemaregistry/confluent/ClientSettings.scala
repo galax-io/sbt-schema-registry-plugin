@@ -131,7 +131,7 @@ object ClientSettings {
                    )
       _         <- auth.fold[Either[String, Unit]](Right(()))(usable)
       _         <- Either.cond(
-                     !property(kept, Issuer).exists(hasLogin),
+                     !kept.exists { case (key, value) => bare(key) == Issuer && hasLogin(value) },
                      (),
                      "the token address in schemaRegistryProperties has a login, which is not sent: give the client id and " +
                        "secret as bearer.auth.client.id and bearer.auth.client.secret",
@@ -199,14 +199,24 @@ object ClientSettings {
         } yield ()
     }
 
-  private def hasLogin(address: String): Boolean = !split(address).exists { case (_, login, _) => login.isEmpty }
+  private val Authority = "(?i)[a-z][a-z0-9+.-]*://([^/?#]*).*".r
+  private val Server    = """(\[[^\]]*\]|[^:\[\]@]*)(:[0-9]*)?""".r
+
+  /** An `@` is part of a login, unless it comes after the name of a server and its port. A password that was not
+    * percent-encoded can end that name early, and then its `:` is followed by no port.
+    */
+  private def hasLogin(address: String): Boolean =
+    address.contains('@') && !(address match {
+      case Authority(authority) => Server.matches(authority)
+      case _                    => false
+    })
 
   /** One address that Kafka's list can hold: that list is split at commas. */
   private def web(address: String): Boolean =
     !address.exists(char => char == ',' || char.isWhitespace || char.isControl) &&
       Try(URI.create(address)).toOption.exists { uri =>
         Option(uri.getScheme).exists(scheme => scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https")) &&
-        Option(uri.getRawAuthority).exists(host => host.nonEmpty && !host.startsWith(":") && !host.contains('@'))
+        Option(uri.getRawAuthority).exists(host => host.nonEmpty && !host.startsWith(":") && Server.matches(host))
       }
 
   private def parsed(urls: Seq[String]): Either[String, Seq[(String, Option[Login])]] =

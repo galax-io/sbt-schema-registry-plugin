@@ -166,7 +166,7 @@ class ConfluentRegistrySpec extends AnyFlatSpec with Matchers with EitherValues 
     val down = Using.resource(ServerSocket(0))(_.getLocalPort)
 
     try {
-      val addresses = Seq(s"http://127.0.0.1:$down", s"http://127.0.0.1:${up.getAddress.getPort}")
+      val addresses = Seq(s"http://127.0.0.1:$down/", s"http://127.0.0.1:${up.getAddress.getPort}/")
       val settings  = ClientSettings.from(addresses, None, Map.empty, 5.seconds).value
 
       Using.resource(ConfluentRegistry.opened(settings).value)(

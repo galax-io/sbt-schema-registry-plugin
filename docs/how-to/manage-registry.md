@@ -52,6 +52,8 @@ A soft deletion hides the schema, and the registry keeps it. A deletion for good
 
 The registry refuses to delete a schema that another one refers to. Delete the referring one first.
 
+The task reads the versions before it deletes, so the login needs the right to read the subject too.
+
 The command runs in the current project only, so from the root of a build with several projects it runs once, with the settings of the root.
 
 ## Work inside a context
