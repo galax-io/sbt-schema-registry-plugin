@@ -180,4 +180,14 @@ class ConfluentRegistrySpec extends AnyFlatSpec with Matchers with EitherValues 
 
     ConfluentRegistry.toVersions(answer).left.value.message should include("incomplete")
   }
+
+  "A read for looking after a registry that fails" should "say what was being read" in {
+    val down     = Using.resource(ServerSocket(0))(_.getLocalPort)
+    val settings = ClientSettings.from(Seq(s"http://127.0.0.1:$down"), None, Map.empty, 5.seconds).value
+
+    Using.resource(ConfluentRegistry.opened(settings).value) { registry =>
+      registry.versions("orders", deleted = false).left.value.message should startWith("listing the versions of orders failed")
+      registry.level(Some("orders")).left.value.message should startWith("reading a compatibility level failed")
+    }
+  }
 }

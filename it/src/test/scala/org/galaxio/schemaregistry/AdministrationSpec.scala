@@ -66,4 +66,22 @@ class AdministrationSpec extends AnyFlatSpec with Matchers with EitherValues wit
     registry.versions(gone, deleted = true).value shouldBe empty
     registry.delete(gone, None, permanent = false).left.value shouldBe a[RegistryError.Permanent]
   }
+
+  "The settings of a build" should "be enough to list, set levels and delete" in {
+    val own    = "administration-entry"
+    RegistryStack.register(
+      own,
+      "AVRO",
+      """{"type":"record","name":"Entry","namespace":"it","fields":[{"name":"a","type":"string"}]}""",
+    )
+    val access = RegistryAccess(Seq(RegistryStack.url), 30.seconds, None, Map.empty, 3)
+
+    SubjectList.run(access, Some(own), 2).value.lines shouldBe
+      Seq("Found 1 subject(s):", s"  $own  (versions: 1, compat: (default))")
+    Levels.run(access, None, Map(own -> CompatibilityLevel.Full)).value.problems shouldBe empty
+    registry.level(Some(own)).value shouldBe Some("FULL")
+    Deletion.run(access, Seq(own)).value.done shouldBe Seq(s"$own: soft-deleted version 1")
+    Levels.run(access, None, Map.empty).value.done shouldBe empty
+    Deletion.run(access, Seq("-h")).left.value shouldBe Deletion.Usage
+  }
 }

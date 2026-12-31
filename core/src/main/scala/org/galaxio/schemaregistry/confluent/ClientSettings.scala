@@ -131,10 +131,10 @@ object ClientSettings {
                    )
       _         <- auth.fold[Either[String, Unit]](Right(()))(usable)
       _         <- Either.cond(
-                     !kept.exists { case (key, value) => bare(key) == Issuer && hasLogin(value) },
+                     !kept.exists { case (key, value) => bare(key) == Issuer && value.contains('@') },
                      (),
-                     "the token address in schemaRegistryProperties has a login, which is not sent: give the client id and " +
-                       "secret as bearer.auth.client.id and bearer.auth.client.secret",
+                     "the token address in schemaRegistryProperties has an @: a login in it is not sent, so give the client id " +
+                       "and secret as bearer.auth.client.id and bearer.auth.client.secret, and write any other @ as %40",
                    )
       _         <- Either.cond(
                      logins.isEmpty || !(auth.exists(isBearer) || kept.keys.exists(bare(_).startsWith(Bearer))),
@@ -184,9 +184,10 @@ object ClientSettings {
       case SchemaRegistryAuth.OAuth(endpoint, client, secret, scope, cluster, pool) =>
         for {
           _ <- Either.cond(
-                 !hasLogin(endpoint),
+                 !endpoint.contains('@'),
                  (),
-                 "the token address of schemaRegistryAuth has a login, which is not sent: give it as the client id and secret",
+                 "the token address of schemaRegistryAuth has an @: a login in it is not sent, so give it as the client id " +
+                   "and secret, and write any other @ as %40",
                )
           _ <- Either.cond(web(endpoint), (), "the token address of schemaRegistryAuth is not one http or https address")
           _ <- Either.cond(client.nonEmpty, (), "schemaRegistryAuth has an empty client id")
@@ -199,24 +200,12 @@ object ClientSettings {
         } yield ()
     }
 
-  private val Authority = "(?i)[a-z][a-z0-9+.-]*://([^/?#]*).*".r
-  private val Server    = """(\[[^\]]*\]|[^:\[\]@]*)(:[0-9]*)?""".r
-
-  /** An `@` is part of a login, unless it comes after the name of a server and its port. A password that was not
-    * percent-encoded can end that name early, and then its `:` is followed by no port.
-    */
-  private def hasLogin(address: String): Boolean =
-    address.contains('@') && !(address match {
-      case Authority(authority) => Server.matches(authority)
-      case _                    => false
-    })
-
   /** One address that Kafka's list can hold: that list is split at commas. */
   private def web(address: String): Boolean =
-    !address.exists(char => char == ',' || char.isWhitespace || char.isControl) &&
+    !address.exists(char => char == ',' || char == '@' || char.isWhitespace || char.isControl) &&
       Try(URI.create(address)).toOption.exists { uri =>
         Option(uri.getScheme).exists(scheme => scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https")) &&
-        Option(uri.getRawAuthority).exists(host => host.nonEmpty && !host.startsWith(":") && Server.matches(host))
+        Option(uri.getRawAuthority).exists(host => host.nonEmpty && !host.startsWith(":"))
       }
 
   private def parsed(urls: Seq[String]): Either[String, Seq[(String, Option[Login])]] =

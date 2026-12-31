@@ -158,7 +158,7 @@ class ClientSettingsSpec extends AnyFlatSpec with Matchers with EitherValues {
   "A token address written in the properties" should "be refused when it has a login, without showing it" in {
     val error = read(properties = written("https://me:word@idp.example/token")).left.value
 
-    error should include("has a login")
+    error should include("has an @")
     (error should not).include("word")
   }
 
@@ -168,20 +168,36 @@ class ClientSettingsSpec extends AnyFlatSpec with Matchers with EitherValues {
 
     val error = read(properties = both).left.value
 
-    error should include("has a login")
+    error should include("has an @")
     (error should not).include("word")
   }
 
-  it should "be taken with an @ after the name of the server" in {
-    Seq("https://idp.example/tenants/@default/token", "https://idp.example:8443/token?audience=sr@prod").foreach { address =>
-      read(properties = written(address)).value.tokenAddress shouldBe Some(address)
-      read(auth = Some(oauth.copy(tokenEndpoint = address))).value.tokenAddress shouldBe Some(address)
+  it should "be refused with an @ anywhere, whatever was not percent-encoded around it" in {
+    Seq(
+      "https://me:/hunter2@idp.example/token",
+      "https://me:123456/hunter2@idp.example/token",
+      "https://me:123/hunter2@idp.example/token",
+      "https://corp/alice:hunter2@idp.example/token",
+      "https://me:wo/rd@idp.example/token",
+      "https://me:wo?rd@idp.example/token",
+      "https://[me:hunter2@idp.example]/token",
+      "https://:123/hunter2@idp.example/token",
+      "https://idp.example/tenants/@default/token",
+    ).foreach { address =>
+      Seq(read(properties = written(address)), read(auth = Some(oauth.copy(tokenEndpoint = address)))).foreach { refused =>
+        val error = refused.left.value
+
+        error should include("%40")
+        (error should not).include("hunter2")
+      }
     }
   }
 
-  it should "be refused when a password that was not percent-encoded ends the server name early" in {
-    read(properties = written("https://me:wo/rd@idp.example/token")).left.value should include("has a login")
-    read(auth = Some(oauth.copy(tokenEndpoint = "https://me:wo?rd@idp.example/token"))).left.value should include("has a login")
+  it should "be taken with an @ that is percent-encoded" in {
+    val address = "https://idp.example/tenants/%40default/token"
+
+    read(properties = written(address)).value.tokenAddress shouldBe Some(address)
+    read(auth = Some(oauth.copy(tokenEndpoint = address))).value.tokenAddress shouldBe Some(address)
   }
 
   it should "not be put on the list of Kafka unless it is one http or https address" in {
