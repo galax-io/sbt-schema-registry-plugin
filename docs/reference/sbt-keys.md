@@ -1,6 +1,6 @@
 # sbt keys
 
-The plugin is enabled in every project. Its types, `RegistrySubject` and `SchemaRegistryAuth`, need no import.
+The plugin is enabled in every project. Its types, `RegistrySubject`, `SchemaRegistration`, `SchemaReference`, `SchemaKind` and `SchemaRegistryAuth`, need no import.
 
 ## Tasks
 
@@ -8,10 +8,15 @@ The plugin is enabled in every project. Its types, `RegistrySubject` and `Schema
 |---|---|---|
 | `schemaRegistryDownload` | `Unit` | Downloads the schemas and everything they refer to. |
 | `schemaRegistrySchemaFiles` | `Seq[File]` | The same, and returns the files of all needed schemas, sorted by name. |
+| `schemaRegistryValidate` | `Unit` | Parses the registrations. Reads the registry only for references with a version. |
+| `schemaRegistryTestCompatibility` | `Unit` | Asks the registry whether it would accept the registrations. |
+| `schemaRegistryRegister` | `Unit` | Registers the schemas, a referred one before those that refer to it. |
+
+The last three write no files. `Validate` and `TestCompatibility` write nothing to the registry.
 
 ## Compile and Test
 
-Both tasks and all settings exist in `Compile` and in `Test`. A setting without a configuration holds for both, `Test /` overrides it, and `Test` inherits nothing from `Compile /`. A task without a configuration is that of `Compile`.
+All tasks and settings exist in `Compile` and in `Test`. A setting without a configuration holds for both, `Test /` overrides it, and `Test` inherits nothing from `Compile /`. A task without a configuration is that of `Compile`.
 
 When both have one folder, the task of `Test` returns the files of `Compile` if all other settings are the same (the order of addresses and subjects does not count). Otherwise it fails and names `Test / schemaRegistryTargetFolder`. Two folders that differ only in the case of a letter are refused, because some systems take them for one.
 
@@ -28,6 +33,8 @@ When both have one folder, the task of `Test` returns the files of `Compile` if 
 | `schemaRegistryParallelism` | `Int` | `4` | How many schemas are read at once, 1 to 32. |
 | `schemaRegistryAuth` | `Option[SchemaRegistryAuth]` | `None` | `Some(SchemaRegistryAuth.BasicAuth(user, password))`. |
 | `schemaRegistryProperties` | `Map[String, String]` | empty | Settings of the Confluent client. |
+| `schemaRegistryRegistrations` | `Seq[SchemaRegistration]` | empty | What to publish. An empty list publishes nothing and warns. |
+| `schemaRegistryNormalize` | `Boolean` | `false` | The registry normalizes the schemas it is given. |
 
 Every setting is checked before the first request.
 
@@ -41,9 +48,21 @@ Every setting is checked before the first request.
 
 A subject that is also listed by name is not downloaded again because a pattern matches it. A pattern that matches nothing is a warning. A name cannot be empty, `.` or `..`, and cannot contain `/`, `\` or a control character.
 
+## Registrations
+
+`SchemaRegistration(subject, file, references, kind, normalize)`:
+
+| Field | Default | Meaning |
+|---|---|---|
+| `subject` | | the subject to publish under |
+| `file` | | the schema |
+| `references` | empty | `SchemaReference(name, subject)` for another registration of the list, `SchemaReference(name, subject, version)` for a schema the registry holds |
+| `kind` | by the extension | `Some(SchemaKind.Avro)`, `Protobuf` or `Json` |
+| `normalize` | `schemaRegistryNormalize` | for this schema only |
+
 ## Retries and time limits
 
-Network failures, `429` and `5xx` answers are tried again after 100 ms, then after twice as long, as long as the pause fits into `schemaRegistryTimeout`. Other answers are not tried again. The retries of the Confluent client are turned off: `max.retries` in `schemaRegistryProperties` has no effect. A shorter `http.connect.timeout.ms` or `http.read.timeout.ms` there is used.
+Network failures, `429` and `5xx` answers are tried again after 100 ms, then after twice as long, as long as the pause fits into `schemaRegistryTimeout`. Other answers are not tried again. A registration that failed this way is looked up first and sent again only when the registry does not hold it and `schemaRegistryTimeout` has not passed. A registration that ran out of time may still have been written. The retries of the Confluent client are turned off: `max.retries` in `schemaRegistryProperties` has no effect. A shorter `http.connect.timeout.ms` or `http.read.timeout.ms` there is used.
 
 ## Secrets
 

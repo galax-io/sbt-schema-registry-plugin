@@ -1,0 +1,91 @@
+package org.galaxio.schemaregistry
+package confluent
+
+import io.confluent.kafka.schemaregistry.client.rest.entities.Schema as RestSchema
+import io.confluent.kafka.schemaregistry.client.rest.entities.requests.RegisterSchemaResponse
+import io.confluent.kafka.schemaregistry.client.rest.exceptions.RestClientException
+import org.scalatest.EitherValues
+import org.scalatest.flatspec.AnyFlatSpec
+import org.scalatest.matchers.should.Matchers
+
+import java.io.IOException
+import java.net.ServerSocket
+import java.nio.charset.StandardCharsets.UTF_8
+import scala.concurrent.duration.*
+import scala.util.Using
+
+class ConfluentRegistrySpec extends AnyFlatSpec with Matchers with EitherValues {
+
+  private def answer(version: Option[Int]): RegisterSchemaResponse = {
+    val response = new RegisterSchemaResponse(7)
+    version.foreach(number => response.setVersion(Integer.valueOf(number)))
+    response
+  }
+
+  private def chain(cause: Throwable): Seq[Throwable] = cause +: Option(cause.getCause).toSeq.flatMap(chain)
+
+  "An answer to a write" should "give the id and the version, when the registry names one" in {
+    ConfluentRegistry.toRegistered(answer(Some(3))).value shouldBe Registered(7, Some(3))
+    ConfluentRegistry.toRegistered(answer(None)).value shouldBe Registered(7, None)
+  }
+
+  "An answer to a lookup" should "give the id and the version of the schema found" in {
+    val found = new RestSchema("a", Integer.valueOf(3), Integer.valueOf(7), "AVRO", java.util.Collections.emptyList(), "{}")
+
+    ConfluentRegistry.toFound(found).value shouldBe Found.Version(7, 3)
+  }
+
+  "A lookup that finds nothing" should "tell a subject the registry does not have from a schema it does not have" in {
+    def refused(status: Int, code: Int) = new RestClientException("not found", status, code)
+
+    ConfluentRegistry.absent(refused(404, 40401)) shouldBe Some(Found.NoSubject)
+    ConfluentRegistry.absent(refused(404, 40403)) shouldBe Some(Found.Unregistered)
+    ConfluentRegistry.absent(refused(404, 404)) shouldBe None
+    ConfluentRegistry.absent(refused(500, 50001)) shouldBe None
+    ConfluentRegistry.absent(new IOException("reset")) shouldBe None
+  }
+
+  "The cause of an error" should "keep its trace and the causes behind it, and hold no secret" in {
+    val failure = new IOException("cannot reach al:pw-word", new IllegalStateException("pw-word was refused"))
+
+    val error = ConfluentRegistry.error("registering a", failure, _.replace("pw-word", "***"))
+
+    val causes = error.cause.toSeq.flatMap(chain)
+    causes.map(_.toString) shouldBe Seq(
+      "java.lang.RuntimeException: java.io.IOException: cannot reach al:***",
+      "java.lang.RuntimeException: java.lang.IllegalStateException: *** was refused",
+    )
+    causes.map(_.getStackTrace.toSeq) shouldBe chain(failure).map(_.getStackTrace.toSeq)
+    error.message should not include "pw-word"
+  }
+
+  private def answeringWith[A](answer: String)(use: ConfluentRegistry => A): A =
+    Using.resource(ServerSocket(0)) { server =>
+      val serving  = Thread(() =>
+        Using.resource(server.accept()) { asked =>
+          val _ = asked.getInputStream.read(new Array[Byte](65536))
+          asked.getOutputStream.write(answer.getBytes(UTF_8))
+          asked.getOutputStream.flush()
+        },
+      )
+      serving.start()
+      val address  = s"http://127.0.0.1:${server.getLocalPort}"
+      val settings = ClientSettings.from(Seq(address), None, Map.empty, 5.seconds).value
+      Using.resource(ConfluentRegistry(settings))(use)
+    }
+
+  "A write whose answer is cut off" should "be one that another attempt looks up" in {
+    val cut = Seq(
+      "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n20\r\n{\"id\":",
+      "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"id\":",
+    )
+
+    cut.foreach { answer =>
+      val draft = Draft(SchemaKind.Avro, "\"string\"", Seq.empty, normalize = false)
+
+      withClue(answer) {
+        answeringWith(answer)(_.register("a", draft)).left.value shouldBe a[RegistryError.Transient]
+      }
+    }
+  }
+}

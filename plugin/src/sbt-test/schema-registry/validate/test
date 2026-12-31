@@ -1,0 +1,9 @@
+# linked schemas of the build parse with no registry
+> all/schemaRegistryValidate
+> all/alone
+# a reference with a version is read from the registry, each version once, and nothing is written
+> seed
+> versioned/schemaRegistryValidate
+> versioned/fetched
+# every schema that does not parse is named with its file
+> wrong/broken

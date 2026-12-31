@@ -1,0 +1,3 @@
+syntax = "proto3";
+package it;
+message Money { int64 amount = 1; }

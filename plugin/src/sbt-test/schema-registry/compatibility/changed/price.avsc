@@ -1,0 +1,1 @@
+{"type":"record","name":"Price","namespace":"it","fields":[{"name":"amount","type":"boolean"}]}

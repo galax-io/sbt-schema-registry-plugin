@@ -1,0 +1,8 @@
+> schemaRegistryRegister
+# properties written in another order make no version, unless the registration says not to normalize
+> reorder
+# and the check asks the same way: the reordered sibling is the registered one
+> schemaRegistryTestCompatibility
+> checked
+> schemaRegistryRegister
+> registered

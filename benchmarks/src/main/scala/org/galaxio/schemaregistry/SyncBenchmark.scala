@@ -14,7 +14,7 @@ final class TreeRegistry(size: Int) extends Registry {
   private val schemas: Map[String, Schema] = (0 until size).map { index =>
     val children = (index * 10 + 1 to index * 10 + 10).filter(_ < size)
     val body     = s"""{"type":"record","name":"R$index","fields":[{"name":"value","type":"string"}]}"""
-    s"s$index" -> Schema(s"s$index", 1, SchemaKind.Avro, body, children.map(child => SubjectVersion(s"s$child", 1)))
+    s"s$index" -> Schema(s"s$index", 1, SchemaKind.Avro, body, children.map(child => Reference(s"s$child", s"s$child", 1)))
   }.toMap
 
   private def read(subject: String): Either[RegistryError, Schema] =

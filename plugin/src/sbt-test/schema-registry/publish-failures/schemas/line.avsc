@@ -1,0 +1,1 @@
+{"type":"record","name":"Line","namespace":"it","fields":[{"name":"price","type":"it.Price"}]}

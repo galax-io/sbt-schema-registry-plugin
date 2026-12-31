@@ -81,7 +81,7 @@ object Sync {
 
   /** A schema under the name it was asked for: a name that an answer holds never names a file. */
   private def fetched(key: SubjectVersion, schema: Schema): Needed =
-    Needed(key, schema.kind, schema.references, SchemaFiles.sha256(schema.body.getBytes(UTF_8)), Some(schema.body))
+    Needed(key, schema.kind, schema.referred, SchemaFiles.sha256(schema.body.getBytes(UTF_8)), Some(schema.body))
 
   private def cached(entry: ManifestEntry): Needed =
     Needed(SubjectVersion(entry.subject, entry.version), entry.kind, entry.references, entry.sha256, None)

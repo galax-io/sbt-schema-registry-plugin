@@ -1,6 +1,6 @@
 # sbt-schema-registry-plugin — Agent Guide
 
-sbt 2 plugin that downloads Avro, Protobuf and JSON Schema schemas of a Confluent Schema Registry; registration and the compatibility check come in later 2.x releases. Published plugin — treat public sbt keys and task behavior as compatibility-sensitive. Version 2 is a rewrite; the 1.x code lives on the `release/1.*` branches.
+sbt 2 plugin that downloads Avro, Protobuf and JSON Schema schemas of a Confluent Schema Registry; publishes them and checks their compatibility. Published plugin — treat public sbt keys and task behavior as compatibility-sensitive. Version 2 is a rewrite; the 1.x code lives on the `release/1.*` branches.
 
 ## Role
 
@@ -27,7 +27,7 @@ Read [`CODESTYLE.md`](CODESTYLE.md) before you write or review Scala.
 ## Architecture
 
 The plugin layer turns sbt keys into calls of the core and holds no logic, and the core does not import sbt.
-`Registry` is the only port to the registry, and `confluent/` is the only package that uses Confluent's client; `RetryingRegistry` adds retries and the deadline to any `Registry`; `Sync` brings schemas from the registry to files. Publication (`Publish`) and parsing of the formats (`Formats`) are added with their tasks. Inject dependencies; don't construct internally.
+`Registry` is the port to read the registry and `PublishingRegistry` adds the writes; `confluent/` is the only package that uses Confluent's client and parsers; `RetryingRegistry` and `RetryingPublishingRegistry` add retries and the deadline. `Sync` brings schemas from the registry to files; `PublicationPlan` orders what a build publishes, `Publication` writes and checks it, and `Validation` parses it through `SchemaParser`. Inject dependencies; don't construct internally.
 
 ## Test Model
 

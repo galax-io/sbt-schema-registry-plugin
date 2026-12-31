@@ -1,0 +1,20 @@
+> avro/schemaRegistryRegister
+> proto/schemaRegistryRegister
+> jsonSchemas/schemaRegistryRegister
+> seed
+# linked schemas with compatible changes pass, and the registry gets nothing new
+> evolve
+> avro/schemaRegistryTestCompatibility
+> proto/schemaRegistryTestCompatibility
+> jsonSchemas/schemaRegistryTestCompatibility
+> compatible
+# every schema is checked, and each incompatible one is named
+> incompatible/mixed
+# a transitive level is obeyed
+> transitive/since
+# a sibling that the registry does not have leaves what refers to it unchecked
+> unregistered/schemaRegistryTestCompatibility
+> unregistered/missing
+# the full cause of a failed check is in the log
+> cut/cutOff
+> cut/broken

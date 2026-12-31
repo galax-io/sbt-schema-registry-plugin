@@ -15,6 +15,7 @@ import scala.util.matching.Regex
 final class RegistryProxy(target: String, tls: Option[SSLContext] = None, asksForCertificate: Boolean = false) {
 
   private val seen    = new ConcurrentLinkedQueue[String]
+  private val asked   = new ConcurrentLinkedQueue[String]
   private def loopback = new InetSocketAddress("127.0.0.1", 0)
 
   private val fault   = new AtomicReference(Option.empty[RegistryProxy.Fault])
@@ -57,8 +58,12 @@ final class RegistryProxy(target: String, tls: Option[SSLContext] = None, asksFo
   /** The paths of the requests received since the last `reset`, without their query strings. */
   def requests: Seq[String] = seen.asScala.toSeq
 
+  /** The same requests with their query strings. */
+  def targets: Seq[String] = asked.asScala.toSeq
+
   def reset(): Unit = {
     seen.clear()
+    asked.clear()
     highest.set(0)
   }
 
@@ -71,6 +76,12 @@ final class RegistryProxy(target: String, tls: Option[SSLContext] = None, asksFo
   /** Answers the next `times` requests whose path matches with `status`. */
   def fail(path: String, status: Int, times: Int = Int.MaxValue): Unit =
     fault.set(Some(RegistryProxy.Fault(path.r, status, new AtomicInteger(times))))
+
+  /** Forwards the next `times` requests whose path matches and answers `503` to them: the registry has done what was asked
+    * and the answer is lost.
+    */
+  def loseAnswer(path: String, times: Int): Unit =
+    fault.set(Some(RegistryProxy.Fault(path.r, RegistryProxy.Lost, new AtomicInteger(times))))
 
   /** Answers every request with `503` until `restore`, as a registry that is down. */
   def cut(): Unit = fail(".*", 503)
@@ -86,6 +97,7 @@ final class RegistryProxy(target: String, tls: Option[SSLContext] = None, asksFo
   private def answer(exchange: HttpExchange): Unit = {
     val path = exchange.getRequestURI.getPath
     seen.add(path)
+    asked.add(exchange.getRequestURI.toString)
     highest.accumulateAndGet(running.incrementAndGet(), (most, now) => math.max(most, now))
     try {
       Thread.sleep(pause.get.toLong)
@@ -101,8 +113,11 @@ final class RegistryProxy(target: String, tls: Option[SSLContext] = None, asksFo
       reply(exchange, 401, """{"error_code":401,"message":"Unauthorized"}""".getBytes(UTF_8))
     else
       fault.get.filter(broken => broken.path.matches(path) && broken.left.getAndDecrement() > 0) match {
-        case Some(broken) if broken.status == 0 => silent.await(1, TimeUnit.MINUTES)
-        case Some(broken)                       =>
+        case Some(broken) if broken.status == 0                  => silent.await(1, TimeUnit.MINUTES)
+        case Some(broken) if broken.status == RegistryProxy.Lost =>
+          send(exchange)
+          reply(exchange, 503, """{"error_code":503,"message":"the answer is lost"}""".getBytes(UTF_8))
+        case Some(broken)                                        =>
           reply(exchange, broken.status, s"""{"error_code":${broken.status},"message":"injected"}""".getBytes(UTF_8))
         case None                               => relay(exchange)
       }
@@ -114,6 +129,11 @@ final class RegistryProxy(target: String, tls: Option[SSLContext] = None, asksFo
   }
 
   private def relay(exchange: HttpExchange): Unit = {
+    val response = send(exchange)
+    reply(exchange, response.statusCode(), response.body())
+  }
+
+  private def send(exchange: HttpExchange): HttpResponse[Array[Byte]] = {
     val request  = HttpRequest
       .newBuilder(URI.create(target + exchange.getRequestURI.toString))
       .method(exchange.getRequestMethod, HttpRequest.BodyPublishers.ofByteArray(exchange.getRequestBody.readAllBytes()))
@@ -121,11 +141,12 @@ final class RegistryProxy(target: String, tls: Option[SSLContext] = None, asksFo
       name  <- Seq("Authorization", "Accept", "Content-Type")
       value <- Option(exchange.getRequestHeaders.getFirst(name))
     } request.header(name, value)
-    val response = forward.send(request.build(), HttpResponse.BodyHandlers.ofByteArray())
-    reply(exchange, response.statusCode(), response.body())
+    forward.send(request.build(), HttpResponse.BodyHandlers.ofByteArray())
   }
 }
 
 object RegistryProxy {
+  private val Lost = -1
+
   private final case class Fault(path: Regex, status: Int, left: AtomicInteger)
 }

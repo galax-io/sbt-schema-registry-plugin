@@ -30,10 +30,13 @@ final case class Schema(
     version: Int,
     kind: SchemaKind,
     body: String,
-    references: Seq[SubjectVersion],
+    references: Seq[Reference],
 ) {
 
   def key: SubjectVersion = SubjectVersion(subject, version)
+
+  /** The versions this schema refers to, whatever it calls them. */
+  def referred: Seq[SubjectVersion] = references.map(to => SubjectVersion(to.subject, to.version))
 
   /** The name of the schema's file in the folder of the plugin. */
   def fileName: String = SchemaFileName(key, kind)

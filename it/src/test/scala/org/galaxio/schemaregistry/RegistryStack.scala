@@ -12,20 +12,32 @@ object RegistryStack {
 
   private val version = sys.props("confluent.version")
 
-  private final class Container extends GenericContainer[Container](s"confluentinc/cp-schema-registry:$version")
+  private final class Container(image: String) extends GenericContainer[Container](s"confluentinc/cp-schema-registry:$image")
 
-  lazy val url: String = {
-    val network = Network.newNetwork()
-    val kafka   = ConfluentKafkaContainer(s"confluentinc/cp-kafka:$version")
+  private lazy val network = Network.newNetwork()
+
+  private lazy val kafka = {
+    val broker = ConfluentKafkaContainer(s"confluentinc/cp-kafka:$version")
       .withListener("kafka:19092")
       .withNetwork(network)
-    kafka.start()
+    broker.start()
+    broker
+  }
 
-    val registry = Container()
-      .withNetwork(network)
+  lazy val url: String = started(version, "schema-registry", "_schemas")
+
+  /** A registry from before 8, which answers a write with no version. It keeps its schemas apart from the other one's. */
+  lazy val older: String = started("7.9.5", "schema-registry-older", "_schemas_older")
+
+  private def started(image: String, name: String, topic: String): String = {
+    val broker   = kafka
+    val registry = Container(image)
+      .withNetwork(broker.getNetwork)
       .withExposedPorts(8081)
-      .withEnv("SCHEMA_REGISTRY_HOST_NAME", "schema-registry")
+      .withEnv("SCHEMA_REGISTRY_HOST_NAME", name)
       .withEnv("SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS", "PLAINTEXT://kafka:19092")
+      .withEnv("SCHEMA_REGISTRY_KAFKASTORE_TOPIC", topic)
+      .withEnv("SCHEMA_REGISTRY_SCHEMA_REGISTRY_GROUP_ID", name)
       .withEnv("SCHEMA_REGISTRY_LISTENERS", "http://0.0.0.0:8081")
       .waitingFor(Wait.forHttp("/subjects").forPort(8081))
     registry.start()

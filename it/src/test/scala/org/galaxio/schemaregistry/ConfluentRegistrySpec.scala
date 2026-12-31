@@ -49,7 +49,7 @@ class ConfluentRegistrySpec extends AnyFlatSpec with Matchers with EitherValues 
 
     schema.version shouldBe 2
     schema.kind shouldBe SchemaKind.Protobuf
-    schema.references shouldBe Seq(SubjectVersion(leaf, 1))
+    schema.references shouldBe Seq(Reference("leaf.proto", leaf, 1))
   }
 
   it should "list the names of the subjects" in {
