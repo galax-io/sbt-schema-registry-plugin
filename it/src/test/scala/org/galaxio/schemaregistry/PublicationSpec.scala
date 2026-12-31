@@ -97,4 +97,18 @@ class PublicationSpec extends AnyFlatSpec with Matchers with EitherValues {
       }
     }
   }
+
+  it should "tell why a schema cannot follow the versions of its subject, and refuse to write it" in {
+    def record(of: String): Draft = {
+      val body = s"""{"type":"record","name":"Changed","fields":[{"name":"value","type":"$of"}]}"""
+      Draft(SchemaKind.Avro, body, Seq.empty, normalize = false)
+    }
+
+    publishing(RegistryStack.url) { registry =>
+      registry.register("publication-changed", record("long")).value.version shouldBe Some(1)
+
+      registry.check("publication-changed", record("string")).value should not be empty
+      registry.register("publication-changed", record("string")).left.value shouldBe a[RegistryError.Permanent]
+    }
+  }
 }

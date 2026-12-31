@@ -1,14 +1,14 @@
 package org.galaxio.schemaregistry
 
-import org.scalatest.EitherValues
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
+import org.scalatest.{EitherValues, OptionValues}
 
 import java.net.{ServerSocket, SocketTimeoutException}
 import scala.concurrent.duration.*
 import scala.util.Using
 
-class PublishSpec extends AnyFlatSpec with Matchers with EitherValues with TempFolder {
+class PublishSpec extends AnyFlatSpec with Matchers with EitherValues with OptionValues with TempFolder {
 
   private def config(
       registrations: Seq[SchemaRegistration] = Seq.empty,
@@ -53,6 +53,38 @@ class PublishSpec extends AnyFlatSpec with Matchers with EitherValues with TempF
 
     Publish.validate(config(alone, urls = Seq.empty)).value shouldBe
       PublicationReport(Seq("a: valid"), Seq.empty, Seq.empty)
+  }
+
+  private def pair: Seq[SchemaRegistration] = Seq(
+    SchemaRegistration("money", write("money.avsc", "\"long\"").toFile),
+    SchemaRegistration("line", write("line.avsc", "\"string\"").toFile, Seq(SchemaReference("m", "money"))),
+  )
+
+  "A registry that nobody answers for" should "leave every schema of a registration named as not registered" in {
+    val report = Publish.register(config(pair)).value
+
+    report.done shouldBe empty
+    report.problems.map(_.takeWhile(_ != ':')) shouldBe
+      Seq("money", "line is not registered")
+    report.problems.headOption.value should include("registering money failed")
+  }
+
+  it should "fail a compatibility check and leave unchecked what needed a version" in {
+    val report = Publish.check(config(pair)).value
+
+    report.done shouldBe empty
+    report.problems.headOption.value should startWith("money: checking money failed")
+    report.warnings shouldBe
+      Seq("line is not checked: the version of money, which it refers to, is not known to the registry")
+  }
+
+  it should "be named as the reason a referred version was not read" in {
+    val pinned = Seq(
+      SchemaRegistration("a", write("a.avsc", "\"string\"").toFile, Seq(SchemaReference("m", "money", 1))),
+    )
+
+    Publish.validate(config(pinned)).value.problems.headOption.value should
+      (startWith("a (") and include("reading version 1 of money failed"))
   }
 
   "A configuration" should "show no password" in {

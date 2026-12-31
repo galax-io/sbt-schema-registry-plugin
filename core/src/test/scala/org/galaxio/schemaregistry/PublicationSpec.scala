@@ -84,6 +84,20 @@ class PublicationSpec extends AnyFlatSpec with Matchers {
     report.causes shouldBe Seq(cause)
   }
 
+  it should "say so when the registry does not find what it has just written" in {
+    val written  = InMemoryRegistry(Seq.empty, namesVersion = false)
+    val registry = new PublishingRegistry {
+      export written.{check, close, latest, register, subjects, version}
+
+      def find(subject: String, draft: Draft): Either[RegistryError, Found] = Right(Found.Unregistered)
+    }
+
+    Publication.register(Seq(planned("money"), planned("line", "money")), registry).problems shouldBe Seq(
+      "money: it is written, but its version cannot be read: the registry does not find it",
+      "line is not registered: it refers to money, which is not",
+    )
+  }
+
   "A refused schema" should "take with it only what refers to it, directly or through another" in {
     val registry = InMemoryRegistry(
       Seq.empty,
