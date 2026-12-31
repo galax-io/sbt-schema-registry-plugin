@@ -19,6 +19,16 @@ class RetryingPublishingRegistrySpec extends AnyFlatSpec with Matchers with Eith
   private def retrying(registry: PublishingRegistry, timer: Timer, retries: Int = 3) =
     new RetryingPublishingRegistry(registry, retries, 1.minute, timer)
 
+  private def looking(registry: InMemoryRegistry, timer: Timer, taking: FiniteDuration): PublishingRegistry =
+    new PublishingRegistry {
+      export registry.{check, close, latest, register, subjects, version}
+
+      def find(subject: String, draft: Draft): Either[RegistryError, Found] = {
+        timer.sleep(taking)
+        registry.find(subject, draft)
+      }
+    }
+
   "A write whose answer is lost" should "be looked for, and not made again" in {
     val registry = failing(WriteFault.LostAnswer)
     val timer    = ManualTimer()
@@ -79,18 +89,19 @@ class RetryingPublishingRegistrySpec extends AnyFlatSpec with Matchers with Eith
   it should "not be made again by a lookup that answers after it" in {
     val registry = failing(WriteFault.Fails(busy))
     val timer    = ManualTimer()
-    val slow     = new PublishingRegistry {
-      export registry.{check, close, latest, register, subjects, version}
 
-      def find(subject: String, draft: Draft): Either[RegistryError, Found] = {
-        timer.sleep(2.minutes)
-        registry.find(subject, draft)
-      }
-    }
-
-    retrying(slow, timer).register("a", draft).left.value shouldBe a[RegistryError.TimedOut]
+    retrying(looking(registry, timer, 2.minutes), timer).register("a", draft).left.value shouldBe a[RegistryError.TimedOut]
 
     registry.calls shouldBe Seq(write, lookup)
+  }
+
+  it should "count one deadline from the first attempt to the last" in {
+    val registry = failing(WriteFault.Fails(busy), WriteFault.Fails(busy))
+    val timer    = ManualTimer()
+
+    retrying(looking(registry, timer, 40.seconds), timer).register("a", draft).left.value shouldBe a[RegistryError.TimedOut]
+
+    registry.calls shouldBe Seq(write, lookup, write, lookup)
   }
 
   it should "say that the registry may have written it" in {

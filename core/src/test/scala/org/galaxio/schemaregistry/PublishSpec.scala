@@ -49,10 +49,16 @@ class PublishSpec extends AnyFlatSpec with Matchers with EitherValues with Optio
   }
 
   it should "need no address to validate schemas that refer to no version" in {
-    val alone = Seq(SchemaRegistration("a", write("a.avsc", "\"string\"").toFile))
+    def record(name: String, of: String) =
+      write(s"$name.avsc", s"""{"type":"record","name":"$name","fields":[{"name":"value","type":"$of"}]}""").toFile
 
-    Publish.validate(config(alone, urls = Seq.empty)).value shouldBe
-      PublicationReport(Seq("a: valid"), Seq.empty, Seq.empty)
+    val linked = Seq(
+      SchemaRegistration("money", record("Money", "long")),
+      SchemaRegistration("line", record("Line", "Money"), Seq(SchemaReference("Money", "money"))),
+    )
+
+    Publish.validate(config(linked, urls = Seq.empty)).value shouldBe
+      PublicationReport(Seq("money: valid", "line: valid"), Seq.empty, Seq.empty)
   }
 
   private def pair: Seq[SchemaRegistration] = Seq(

@@ -31,10 +31,11 @@ final class ConfluentRegistry(settings: ClientSettings) extends PublishingRegist
     def close(): Unit = configured.fold(rest.close())(_.close())
   }
 
-  private val reads   = Client(settings.urls)
-  private val writers = {
-    val own: String => Client = if (settings.urls.sizeIs > 1) url => Client(Seq(url)) else _ => reads
-    settings.urls.distinct.map(url => url -> own(url)).toMap
+  private val addresses = settings.urls.distinct
+  private val reads     = Client(addresses)
+  private val writers   = {
+    val own: String => Client = if (addresses.sizeIs > 1) url => Client(Seq(url)) else _ => reads
+    addresses.map(url => url -> own(url)).toMap
   }
 
   def version(subject: String, version: Int): Either[RegistryError, Schema] =
