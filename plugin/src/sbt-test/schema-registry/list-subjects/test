@@ -17,8 +17,8 @@
 > schemaRegistryListSubjects
 > atMostTwo
 > set schemaRegistryParallelism := 0
--> schemaRegistryListSubjects
+> noWorkers
 > set schemaRegistryParallelism := 4
 > set schemaRegistryRetries := 0
 > set schemaRegistryUrls := Seq("http://127.0.0.1:1")
--> schemaRegistryListSubjects
+> unreachable

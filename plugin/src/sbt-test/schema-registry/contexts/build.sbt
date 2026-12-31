@@ -5,6 +5,7 @@ val listed     = taskKey[Unit]("checks the listing inside the context")
 val registered = taskKey[Unit]("checks that the registration went to the context")
 val incompatible = taskKey[Unit]("changes the schema of order so that its old version cannot be read")
 val outside    = taskKey[Unit]("checks the listing and the files without a context")
+val refusedAsIncompatible = taskKey[Unit]("checks that the check fails for the changed schema")
 
 val context = s".${Scenario.prefix}"
 
@@ -68,4 +69,12 @@ outside := Def.uncached {
   Scenario.expect("the full name of a context subject", names.contains(within("users-a")), true)
   Scenario.expect("the plain name outside a context", names.contains(subject("users-root")), true)
   downloaded(baseDirectory.value / "outside", "users-root")
+}
+
+refusedAsIncompatible := Def.uncached {
+  val reason = schemaRegistryTestCompatibility.result.value match {
+    case Result.Inc(incomplete) => Incomplete.allExceptions(incomplete).map(_.getMessage).mkString("\n")
+    case Result.Value(_)        => sys.error("the check succeeded")
+  }
+  Scenario.expect(s"the reason in $reason", reason.contains(subject("order")) && reason.contains("incompatible"), true)
 }

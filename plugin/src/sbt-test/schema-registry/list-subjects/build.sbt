@@ -6,8 +6,16 @@ val deny      = taskKey[Unit]("makes the registry refuse to tell a level")
 val restore   = taskKey[Unit]("ends the refusals")
 val slow      = taskKey[Unit]("holds every request for a while")
 val atMostTwo = taskKey[Unit]("checks how many requests were made at once")
+val noWorkers   = taskKey[Unit]("checks that a parallelism of zero is refused")
+val unreachable = taskKey[Unit]("checks that a registry that does not answer fails the listing")
 
 def subject(part: String): String = Scenario.subject(part)
+
+def refusal(outcome: Result[Unit]): String =
+  outcome match {
+    case Result.Inc(incomplete) => Incomplete.allExceptions(incomplete).map(_.getMessage).mkString("\n")
+    case Result.Value(_)        => sys.error("the listing succeeded")
+  }
 
 /** The lines that the last listing logged, without the level and the time of the log. */
 def logged(file: File): Seq[String] =
@@ -55,7 +63,8 @@ deny := Def.uncached {
 
 unreadable := Def.uncached {
   val lines = logged((Compile / schemaRegistryListSubjects / streams).value.cacheDirectory / "out")
-  Scenario.expect("levels", lines.filter(_.contains("(versions:")).forall(_.endsWith("compat: (unknown))")), true)
+  val told  = lines.filter(_.contains("(versions:"))
+  Scenario.expect("levels", told.size == 3 && told.forall(_.endsWith("compat: (unknown))")), true)
   Scenario.expect("a warning", lines.exists(_.contains("level of 3 subject(s) could not be read")), true)
 }
 
@@ -71,4 +80,12 @@ slow := Def.uncached {
 atMostTwo := Def.uncached {
   Scenario.expect("requests at once", Scenario.proxy.mostAtOnce, 2)
   Scenario.proxy.delay(0)
+}
+
+noWorkers := Def.uncached {
+  Scenario.expect("the reason", refusal(schemaRegistryListSubjects.result.value).contains("schemaRegistryParallelism"), true)
+}
+
+unreachable := Def.uncached {
+  Scenario.expect("the reason", refusal(schemaRegistryListSubjects.result.value).contains("listing the subjects failed"), true)
 }

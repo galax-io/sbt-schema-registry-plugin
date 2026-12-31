@@ -79,7 +79,13 @@ refused := Def.uncached {
 }
 
 notAsked := Def.uncached {
-  secretFree("a message", messages(schemaRegistryDownload.result.value))
+  val reason = messages(schemaRegistryDownload.result.value)
+  secretFree("a message", reason)
+  Scenario.expect(
+    s"the reason in $reason",
+    reason.contains("schemaRegistryAuth") || reason.contains("has a login"),
+    true,
+  )
   Scenario.expect("requests to the registry", Scenario.proxy.requests, Seq.empty[String])
   Scenario.expect("requests for a token", TokenServer.requests, Seq.empty[String])
 }

@@ -102,4 +102,16 @@ class RetryingAdministeredRegistrySpec extends AnyFlatSpec with Matchers with Ei
       registry.calls shouldBe Seq(removal(version, permanent = true), listing(deleted = true))
     }
   }
+
+  "A read of the versions or of a level that keeps failing for a while" should "be made again as often as the retries say" in {
+    Seq(listing(deleted = true), read).foreach { call =>
+      val registry = InMemoryRegistry(two, failures = Map(call -> busy))
+      val reading  = deleting(registry)
+      val answer   =
+        if (call == read) reading.level(Some("a")).left.value else reading.versions("a", deleted = true).left.value
+
+      answer.message should include("busy")
+      registry.calls shouldBe Seq.fill(4)(call)
+    }
+  }
 }

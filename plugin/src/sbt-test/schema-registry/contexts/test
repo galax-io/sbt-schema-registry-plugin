@@ -16,7 +16,7 @@
 > schemaRegistryRegister
 > registered
 > incompatible
--> schemaRegistryTestCompatibility
+> refusedAsIncompatible
 # without a context the names stay full
 > set schemaRegistryUrls := Seq(Scenario.proxy.url)
 > set schemaRegistryTargetFolder := baseDirectory.value / "outside"
