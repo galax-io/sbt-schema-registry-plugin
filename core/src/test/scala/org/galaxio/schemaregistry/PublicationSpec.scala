@@ -107,9 +107,9 @@ class PublicationSpec extends AnyFlatSpec with Matchers {
     Schema(subject, version, SchemaKind.Avro, body, references.map((to, at) => Reference(s"$to.name", to, at)))
 
   private val registered = Seq(
-    held("money", 1, "body of money"),
-    held("line", 1, "body of line", "money"  -> 1),
-    held("order", 1, "body of order", "line" -> 1),
+    held("money", 3, "body of money"),
+    held("line", 2, "body of line", "money"  -> 3),
+    held("order", 1, "body of order", "line" -> 2),
   )
 
   "A compatibility check" should "check every schema, each sibling in the version the registry holds it in, and write nothing" in {
@@ -120,9 +120,9 @@ class PublicationSpec extends AnyFlatSpec with Matchers {
     registry.calls shouldBe Seq(
       check("money"),
       lookup("money"),
-      check("line", "money"  -> 1),
-      lookup("line", "money" -> 1),
-      check("order", "line"  -> 1),
+      check("line", "money"  -> 3),
+      lookup("line", "money" -> 3),
+      check("order", "line"  -> 2),
       check("note"),
     )
     report shouldBe PublicationReport(
@@ -149,7 +149,7 @@ class PublicationSpec extends AnyFlatSpec with Matchers {
 
     val report = Publication.check(chain, registry)
 
-    registry.calls shouldBe Seq(check("money"), lookup("money"), check("note"))
+    registry.calls shouldBe Seq(check("money"), lookup("money"), RegistryCall.Subjects, check("note"))
     report.problems shouldBe empty
     report.warnings shouldBe Seq(
       "line is not checked: the version of money, which it refers to, is not known to the registry",
@@ -175,7 +175,7 @@ class PublicationSpec extends AnyFlatSpec with Matchers {
       registered,
       failures = Map(
         check("money")               -> RegistryError.Transient("checking money failed", Some(cause)),
-        lookup("line", "money" -> 1) -> RegistryError.Permanent("looking line up failed"),
+        lookup("line", "money" -> 3) -> RegistryError.Permanent("looking line up failed"),
       ),
     )
 
@@ -186,5 +186,49 @@ class PublicationSpec extends AnyFlatSpec with Matchers {
     report.done shouldBe Seq("line: compatible", "note: compatible")
     report.warnings shouldBe
       Seq("order is not checked: the version of line, which it refers to, is not known to the registry")
+  }
+
+  it should "check what refers to an unchecked sibling against the latest version that the registry holds of it" in {
+    val registry = InMemoryRegistry(Seq(held("line", 1, "older"), held("line", 2, "old"), held("order", 1, "older")))
+
+    val report = Publication.check(chain.take(3), registry)
+
+    registry.calls shouldBe Seq(
+      check("money"),
+      lookup("money"),
+      RegistryCall.Subjects,
+      RegistryCall.Latest("line"),
+      check("order", "line" -> 2),
+    )
+    report.done shouldBe Seq("money: compatible", "order: compatible")
+    report.problems shouldBe empty
+    report.warnings shouldBe Seq(
+      "line is not checked: the version of money, which it refers to, is not known to the registry; " +
+        "what refers to line is checked against its latest version 2",
+    )
+  }
+
+  private val deeper = chain.take(3) :+ planned("bill", "order")
+
+  it should "list the subjects once, however many siblings are unchecked" in {
+    val registry = InMemoryRegistry(Seq.empty)
+
+    Publication.check(deeper, registry).problems shouldBe empty
+
+    registry.calls.count(_ == RegistryCall.Subjects) shouldBe 1
+  }
+
+  it should "fail when the registry cannot say what it holds of an unchecked sibling" in {
+    val unlisted = InMemoryRegistry(
+      Seq.empty,
+      failures = Map(RegistryCall.Subjects -> RegistryError.Permanent("listing the subjects failed")),
+    )
+    val unread   = InMemoryRegistry(
+      Seq(held("line", 1, "older")),
+      failures = Map(RegistryCall.Latest("line") -> RegistryError.Permanent("reading line failed")),
+    )
+
+    Publication.check(chain.take(3), unlisted).problems shouldBe Seq("line: listing the subjects failed")
+    Publication.check(chain.take(3), unread).problems shouldBe Seq("line: reading line failed")
   }
 }

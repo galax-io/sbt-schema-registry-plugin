@@ -55,7 +55,10 @@ class ErrorMappingSpec extends AnyFlatSpec with Matchers {
     val cut = new JsonParseException(null: JsonParser, "Unexpected end-of-input within/between Object entries")
 
     ConfluentRegistry.writeError("registering a", cut) shouldBe a[RegistryError.Transient]
+    ConfluentRegistry.writeError("registering a", IOException("Premature EOF")) shouldBe a[RegistryError.Transient]
     ConfluentRegistry.writeError("registering a", answered(409)) shouldBe a[RegistryError.Permanent]
+    ConfluentRegistry.writeError("registering a", new SSLHandshakeException("no certification path")) shouldBe
+      a[RegistryError.Permanent]
   }
 
   "The text of a failure" should "say what was asked and what went wrong" in {

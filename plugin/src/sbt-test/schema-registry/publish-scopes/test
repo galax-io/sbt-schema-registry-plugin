@@ -6,6 +6,9 @@
 > apart/schemaRegistryRegister
 > apart/Test/schemaRegistryRegister
 > apart/both
+# the tests take the list of the project and its normalizing when they set neither
+> general/Test/schemaRegistryRegister
+> general/both
 # the tests take nothing of what is set for Compile
 > compileOnly/Test/schemaRegistryRegister
 > compileOnly/alone

@@ -1,16 +1,14 @@
 package org.galaxio.schemaregistry
 package confluent
 
-import com.fasterxml.jackson.core.JsonProcessingException
 import io.confluent.kafka.schemaregistry.client.CachedSchemaRegistryClient
 import io.confluent.kafka.schemaregistry.client.rest.RestService
 import io.confluent.kafka.schemaregistry.client.rest.entities.requests.{RegisterSchemaRequest, RegisterSchemaResponse}
 import io.confluent.kafka.schemaregistry.client.rest.entities.{Schema as RestSchema, SchemaReference as RestReference}
 import io.confluent.kafka.schemaregistry.client.rest.exceptions.RestClientException
 
-import java.io.EOFException
+import java.io.{EOFException, IOException}
 import java.net.{SocketException, SocketTimeoutException, UnknownHostException}
-import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.{SSLHandshakeException, SSLPeerUnverifiedException}
 import scala.annotation.tailrec
 import scala.jdk.CollectionConverters.*
@@ -34,8 +32,10 @@ final class ConfluentRegistry(settings: ClientSettings) extends PublishingRegist
   }
 
   private val reads   = Client(settings.urls)
-  private val writers = if (settings.urls.sizeIs > 1) settings.urls.toVector.map(url => Client(Seq(url))) else Vector(reads)
-  private val failed  = new AtomicInteger(0)
+  private val writers = {
+    val own: String => Client = if (settings.urls.sizeIs > 1) url => Client(Seq(url)) else _ => reads
+    settings.urls.distinct.map(url => url -> own(url)).toMap
+  }
 
   def version(subject: String, version: Int): Either[RegistryError, Schema] =
     asked(s"reading version $version of $subject")(reads.rest.getVersion(subject, version)).flatMap(ConfluentRegistry.toSchema)
@@ -47,25 +47,29 @@ final class ConfluentRegistry(settings: ClientSettings) extends PublishingRegist
     asked("listing the subjects")(reads.rest.getAllSubjects()).flatMap(ConfluentRegistry.toSubjects)
 
   def register(subject: String, draft: Draft): Either[RegistryError, Registered] = {
-    val written = sent(subject, draft, writers.size - 1).toEither.left
-      .map(ConfluentRegistry.writeError(s"registering $subject", _, settings.redact))
+    val (address, outcome) = sent(subject, draft, writers.size - 1)
+    val written            = outcome.toEither.left.map(ConfluentRegistry.writeError(s"registering $subject", _, settings.redact))
     written.left.foreach {
-      case _: RegistryError.Transient => failed.incrementAndGet()
+      case _: RegistryError.Transient => passOver(address)
       case _                          => ()
     }
     written.flatMap(ConfluentRegistry.toRegistered)
   }
 
-  /** A handshake that fails has sent nothing, so the write goes on to the next address at once, as a read does. */
-  @tailrec private def sent(subject: String, draft: Draft, untried: Int): Try[RegisterSchemaResponse] =
-    Try(
-      writers(failed.get % writers.size).rest.registerSchema(ConfluentRegistry.request(draft), subject, draft.normalize),
-    ) match {
-      case Failure(_: (SSLHandshakeException | SSLPeerUnverifiedException)) if untried > 0 =>
-        failed.incrementAndGet()
+  /** A write goes to the address that a read would ask now, and tells which one. A handshake that fails has sent nothing, so
+    * the write goes on to the next address at once, as a read does.
+    */
+  @tailrec private def sent(subject: String, draft: Draft, untried: Int): (String, Try[RegisterSchemaResponse]) = {
+    val address = reads.rest.getBaseUrls.current()
+    Try(writers(address).rest.registerSchema(ConfluentRegistry.request(draft), subject, draft.normalize)) match {
+      case Failure(_: ConfluentRegistry.NothingSent) if untried > 0 =>
+        passOver(address)
         sent(subject, draft, untried - 1)
-      case outcome                                                                         => outcome
+      case outcome                                                  => (address, outcome)
     }
+  }
+
+  private def passOver(address: String): Unit = reads.rest.getBaseUrls.fail(address)
 
   def find(subject: String, draft: Draft): Either[RegistryError, Found] =
     Try(reads.rest.lookUpSubjectVersion(ConfluentRegistry.request(draft), subject, draft.normalize, false)) match {
@@ -80,7 +84,7 @@ final class ConfluentRegistry(settings: ClientSettings) extends PublishingRegist
       reads.rest.testCompatibility(ConfluentRegistry.request(draft), subject, None.orNull, draft.normalize, true),
     ).flatMap(ConfluentRegistry.toSubjects)
 
-  def close(): Unit = (reads +: writers).distinct.foreach(_.close())
+  def close(): Unit = (reads +: writers.values.toSeq).distinct.foreach(_.close())
 
   private def asked[A](what: String)(call: => A): Either[RegistryError, A] =
     Try(call).toEither.left.map(ConfluentRegistry.error(what, _, settings.redact))
@@ -114,14 +118,18 @@ object ConfluentRegistry {
     }
   }
 
-  /** The failure of a write. An answer that cannot be read says nothing about whether the registry wrote, so it is one that may
-    * pass: the schema is looked up before it is written again.
+  /** A failed handshake, after which the registry has got nothing. */
+  private type NothingSent = SSLHandshakeException | SSLPeerUnverifiedException
+
+  /** The failure of a write. An answer that is cut off or cannot be read says nothing about whether the registry wrote, so it
+    * is one that may pass: the schema is looked up before it is written again.
     */
   private[confluent] def writeError(what: String, cause: Throwable, redact: String => String = identity): RegistryError = {
     val failed = error(what, cause, redact)
     cause match {
-      case _: JsonProcessingException => RegistryError.Transient(failed.message, failed.cause)
-      case _                          => failed
+      case _: NothingSent => failed
+      case _: IOException => RegistryError.Transient(failed.message, failed.cause)
+      case _              => failed
     }
   }
 

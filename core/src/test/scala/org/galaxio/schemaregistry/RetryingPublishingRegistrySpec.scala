@@ -29,6 +29,14 @@ class RetryingPublishingRegistrySpec extends AnyFlatSpec with Matchers with Eith
     timer.pauses shouldBe Seq(100.millis)
   }
 
+  it should "give the id and the version that the registry holds it in" in {
+    val others   =
+      Seq(Schema("b", 1, SchemaKind.Avro, "\"int\"", Seq.empty), Schema("b", 2, SchemaKind.Avro, "\"long\"", Seq.empty))
+    val registry = InMemoryRegistry(others, writeFaults = Map("a" -> Seq(WriteFault.LostAnswer)))
+
+    retrying(registry, ManualTimer()).register("a", draft).value shouldBe Registered(3, Some(1))
+  }
+
   "A write the registry did not take" should "be made again after the lookup finds nothing" in {
     val empty    = failing(WriteFault.Fails(busy))
     val versions = InMemoryRegistry(
@@ -66,6 +74,29 @@ class RetryingPublishingRegistrySpec extends AnyFlatSpec with Matchers with Eith
 
     error shouldBe a[RegistryError.TimedOut]
     error.message should include("registering a")
+  }
+
+  it should "not be made again by a lookup that answers after it" in {
+    val registry = failing(WriteFault.Fails(busy))
+    val timer    = ManualTimer()
+    val slow     = new PublishingRegistry {
+      export registry.{check, close, latest, register, subjects, version}
+
+      def find(subject: String, draft: Draft): Either[RegistryError, Found] = {
+        timer.sleep(2.minutes)
+        registry.find(subject, draft)
+      }
+    }
+
+    retrying(slow, timer).register("a", draft).left.value shouldBe a[RegistryError.TimedOut]
+
+    registry.calls shouldBe Seq(write, lookup)
+  }
+
+  it should "say that the registry may have written it" in {
+    val error = retrying(failing(), ManualTimer(expired = true)).register("a", draft).left.value
+
+    error.message should include("may have written")
   }
 
   "A check and a lookup" should "be tried again like any read" in {

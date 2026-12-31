@@ -9,6 +9,10 @@ import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
 import java.io.IOException
+import java.net.ServerSocket
+import java.nio.charset.StandardCharsets.UTF_8
+import scala.concurrent.duration.*
+import scala.util.Using
 
 class ConfluentRegistrySpec extends AnyFlatSpec with Matchers with EitherValues {
 
@@ -53,5 +57,35 @@ class ConfluentRegistrySpec extends AnyFlatSpec with Matchers with EitherValues 
     )
     causes.map(_.getStackTrace.toSeq) shouldBe chain(failure).map(_.getStackTrace.toSeq)
     error.message should not include "pw-word"
+  }
+
+  private def answeringWith[A](answer: String)(use: ConfluentRegistry => A): A =
+    Using.resource(ServerSocket(0)) { server =>
+      val serving  = Thread(() =>
+        Using.resource(server.accept()) { asked =>
+          val _ = asked.getInputStream.read(new Array[Byte](65536))
+          asked.getOutputStream.write(answer.getBytes(UTF_8))
+          asked.getOutputStream.flush()
+        },
+      )
+      serving.start()
+      val address  = s"http://127.0.0.1:${server.getLocalPort}"
+      val settings = ClientSettings.from(Seq(address), None, Map.empty, 5.seconds).value
+      Using.resource(ConfluentRegistry(settings))(use)
+    }
+
+  "A write whose answer is cut off" should "be one that another attempt looks up" in {
+    val cut = Seq(
+      "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n20\r\n{\"id\":",
+      "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"id\":",
+    )
+
+    cut.foreach { answer =>
+      val draft = Draft(SchemaKind.Avro, "\"string\"", Seq.empty, normalize = false)
+
+      withClue(answer) {
+        answeringWith(answer)(_.register("a", draft)).left.value shouldBe a[RegistryError.Transient]
+      }
+    }
   }
 }

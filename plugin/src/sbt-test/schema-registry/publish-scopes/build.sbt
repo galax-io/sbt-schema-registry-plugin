@@ -41,6 +41,16 @@ lazy val compileOnly = project.settings(
   },
 )
 
+lazy val general = project.settings(
+  schemaRegistryUrls          := Seq(Scenario.proxy.url),
+  schemaRegistryRegistrations := Seq(schema("general")),
+  schemaRegistryNormalize     := true,
+  both                        := Def.uncached {
+    Scenario.expect("the list of the project, taken by the tests", versions("general"), "[1]")
+    Scenario.expect("writes that ask to normalize", Scenario.proxy.targets.count(_.endsWith("/versions?normalize=true")), 1)
+  },
+)
+
 lazy val apart = project.settings(
   schemaRegistryUrls                 := Seq(Scenario.proxy.url),
   Test / schemaRegistryRegistrations := Seq(schema("only-tests")),

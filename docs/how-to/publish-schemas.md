@@ -51,7 +51,7 @@ libraryDependencies ++= Seq(
 
 The version is that of the Confluent client the plugin is built with. The task names it when a parser is missing.
 
-`schemaRegistryTestCompatibility` compares each schema with the versions that the compatibility level of its subject names: the latest one, or all of them for a `_TRANSITIVE` level. A schema that refers to another entry of the list is checked against the version the registry holds that entry in, or against its latest version, with a warning, when the entry has changed. When the registry does not hold the entry at all, the schema is not checked and the task says so.
+`schemaRegistryTestCompatibility` compares each schema with the versions that the compatibility level of its subject names: the latest one, or all of them for a `_TRANSITIVE` level. A schema that refers to another entry of the list is checked against the version the registry holds that entry in, or against its latest version, with a warning, when the entry has changed. When the registry does not hold the entry at all, the schema is not checked and the task says so. When an entry cannot be checked itself, because what it refers to is not in the registry yet, the schemas that refer to it are checked against its latest version, with a warning.
 
 ## When a schema fails
 

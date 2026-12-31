@@ -42,8 +42,17 @@ class PublishSpec extends AnyFlatSpec with Matchers with EitherValues with TempF
   }
 
   it should "warn about an empty list and need no address for it" in {
-    Publish.register(config(urls = Seq.empty)).value shouldBe
-      PublicationReport(Seq.empty, Seq("the list of registrations is empty"), Seq.empty)
+    Seq(Publish.register, Publish.check, Publish.validate).foreach { publish =>
+      publish(config(urls = Seq.empty)).value shouldBe
+        PublicationReport(Seq.empty, Seq("the list of registrations is empty"), Seq.empty)
+    }
+  }
+
+  it should "need no address to validate schemas that refer to no version" in {
+    val alone = Seq(SchemaRegistration("a", write("a.avsc", "\"string\"").toFile))
+
+    Publish.validate(config(alone, urls = Seq.empty)).value shouldBe
+      PublicationReport(Seq("a: valid"), Seq.empty, Seq.empty)
   }
 
   "A configuration" should "show no password" in {

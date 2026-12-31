@@ -50,7 +50,7 @@ object Validation {
     }
     val schema     = Schema(planned.subject, OfTheBuild, planned.kind, planned.body, references)
 
-    val (read, missing) = withReferred(schema.referred, progress.read, registry)
+    val (read, missing) = withReferred(schema.referred, Set.empty, progress.read, registry)
     val after           = progress.copy(read = read)
     val at              = s"${planned.subject} (${planned.file})"
 
@@ -65,20 +65,23 @@ object Validation {
     }
   }
 
+  /** Everything that `wanted` leads to, read where it is not known yet, or why one of them was not given. */
   @tailrec private def withReferred(
       wanted: Seq[SubjectVersion],
+      seen: Set[SubjectVersion],
       read: Read,
       registry: Registry,
   ): (Read, Option[RegistryError]) =
-    wanted.filterNot(read.known.contains) match {
+    wanted.filterNot(seen) match {
       case next +: rest =>
         read.unread.get(next) match {
           case Some(error) => (read, Some(error))
           case None        =>
-            registry.version(next.subject, next.version) match {
+            read.known.get(next).fold(registry.version(next.subject, next.version))(Right(_)) match {
               case Left(error)   => (read.copy(unread = read.unread.updated(next, error)), Some(error))
               case Right(schema) =>
-                withReferred(rest ++ schema.referred, read.copy(known = read.known.updated(next, schema)), registry)
+                val known = read.known.updated(next, schema)
+                withReferred(rest ++ schema.referred, seen + next, read.copy(known = known), registry)
             }
         }
       case _            => (read, None)

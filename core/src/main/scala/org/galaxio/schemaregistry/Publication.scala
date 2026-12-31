@@ -38,17 +38,20 @@ object Publication {
   }
 
   /** Checks every schema of the plan against the versions its subject holds, and writes nothing. A sibling is taken in the
-    * version the registry holds it in, or in its latest one when the registry holds it in another form.
+    * version the registry holds it in, or in its latest one when the registry holds it in another form or when the sibling
+    * cannot be checked itself.
     */
   def check(plan: Seq[Planned], registry: PublishingRegistry): PublicationReport = {
-    val referred = plan.flatMap(_.siblings).toSet
+    val referred    = plan.flatMap(_.siblings).toSet
+    lazy val listed = registry.subjects()
     plan
       .foldLeft(Begun) { (progress, planned) =>
         draft(planned, progress.versions) match {
           case Left(missing) =>
-            progress.warning(
-              s"${planned.subject} is not checked: the version of $missing, which it refers to, is not known to the registry",
-            )
+            val skipped =
+              s"${planned.subject} is not checked: the version of $missing, which it refers to, is not known to the registry"
+            if (referred(planned.subject)) standing(progress, planned.subject, skipped, listed, registry)
+            else progress.warning(skipped)
           case Right(draft)  =>
             val checked = verdict(progress, planned.subject, draft, registry)
             if (referred(planned.subject)) held(checked, planned.subject, draft, registry) else checked
@@ -80,6 +83,27 @@ object Publication {
                 s"$subject differs from its latest version ${latest.version}: " +
                   s"what refers to it is checked against version ${latest.version}",
               )
+        }
+    }
+
+  /** What stands for a sibling that cannot be checked itself: the latest version the registry holds of it, if it holds one. */
+  private def standing(
+      progress: Progress,
+      subject: String,
+      skipped: String,
+      listed: Either[RegistryError, Seq[String]],
+      registry: PublishingRegistry,
+  ): Progress =
+    listed match {
+      case Left(error)                                    => progress.warning(skipped).failure(subject, error)
+      case Right(subjects) if !subjects.contains(subject) => progress.warning(skipped)
+      case Right(_)                                       =>
+        registry.latest(subject) match {
+          case Left(error)   => progress.warning(skipped).failure(subject, error)
+          case Right(latest) =>
+            progress
+              .at(subject, latest.version)
+              .warning(s"$skipped; what refers to $subject is checked against its latest version ${latest.version}")
         }
     }
 

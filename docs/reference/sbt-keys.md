@@ -62,7 +62,7 @@ A subject that is also listed by name is not downloaded again because a pattern 
 
 ## Retries and time limits
 
-Network failures, `429` and `5xx` answers are tried again after 100 ms, then after twice as long, as long as the pause fits into `schemaRegistryTimeout`. Other answers are not tried again. A registration that failed this way is looked up first and sent again only when the registry does not hold it. The retries of the Confluent client are turned off: `max.retries` in `schemaRegistryProperties` has no effect. A shorter `http.connect.timeout.ms` or `http.read.timeout.ms` there is used.
+Network failures, `429` and `5xx` answers are tried again after 100 ms, then after twice as long, as long as the pause fits into `schemaRegistryTimeout`. Other answers are not tried again. A registration that failed this way is looked up first and sent again only when the registry does not hold it and `schemaRegistryTimeout` has not passed. A registration that ran out of time may still have been written. The retries of the Confluent client are turned off: `max.retries` in `schemaRegistryProperties` has no effect. A shorter `http.connect.timeout.ms` or `http.read.timeout.ms` there is used.
 
 ## Secrets
 

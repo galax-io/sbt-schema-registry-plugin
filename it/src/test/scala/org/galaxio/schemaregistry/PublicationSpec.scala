@@ -5,6 +5,7 @@ import org.scalatest.EitherValues
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
+import java.net.ServerSocket
 import java.nio.file.Path
 import scala.concurrent.duration.*
 import scala.util.Using
@@ -82,6 +83,18 @@ class PublicationSpec extends AnyFlatSpec with Matchers with EitherValues {
 
       published(RegistryStack.older, format, prefix) shouldBe
         Seq(s"$prefix-money: version 1, id", s"$prefix-line: version 1, id", s"$prefix-order: id")
+    }
+  }
+
+  it should "write through the next address when one takes the connection and never answers" in {
+    Using.resource(ServerSocket(0)) { silent =>
+      val urls     = Seq(s"http://127.0.0.1:${silent.getLocalPort}", RegistryStack.url)
+      val settings = ClientSettings.from(urls, None, Map.empty, 8.seconds).value
+      val draft    = Draft(SchemaKind.Avro, avro.money, Seq.empty, normalize = false)
+
+      Using.resource(RetryingPublishingRegistry(ConfluentRegistry(settings), 3, 8.seconds, Timer.system)) { registry =>
+        registry.register("publication-silent-first", draft).value.version shouldBe Some(1)
+      }
     }
   }
 }

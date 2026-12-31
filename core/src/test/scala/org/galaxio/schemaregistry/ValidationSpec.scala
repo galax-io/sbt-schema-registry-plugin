@@ -101,4 +101,19 @@ class ValidationSpec extends AnyFlatSpec with Matchers {
     report.done shouldBe Seq("b: valid")
     parser.parsed.map((schema, _) => schema.subject) shouldBe Seq("b")
   }
+
+  it should "give every schema the reason the registry gave for a reference of a reference" in {
+    val registry = InMemoryRegistry(
+      Seq(held("ext", 2, "base" -> 1)),
+      failures = Map(RegistryCall.Version("base", 1) -> RegistryError.Permanent("reading version 1 of base failed")),
+    )
+    val parser   = Parsing()
+
+    val report = Validation(Seq(planned("a", pinned("ext", 2)), planned("b", pinned("ext", 2))), registry, parser)
+
+    report.problems shouldBe
+      Seq("a (a.avsc): reading version 1 of base failed", "b (b.avsc): reading version 1 of base failed")
+    registry.calls shouldBe Seq(RegistryCall.Version("ext", 2), RegistryCall.Version("base", 1))
+    parser.parsed shouldBe empty
+  }
 }
