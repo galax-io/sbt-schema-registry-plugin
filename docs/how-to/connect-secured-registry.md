@@ -68,7 +68,7 @@ The Kafka client asks for a token only at an address on its list `org.apache.kaf
 plugin adds the address of `tokenEndpoint` to that system property of the JVM of sbt, beside what is there, so no flag
 is needed. The address is one `http` or `https` address: a server, an optional port and a path. A login in it is
 refused, whether it stands before an `@` or a `%40`, and an `@` in the path is written as `%40`. The same holds for one
-written in `schemaRegistryProperties`.
+written in `schemaRegistryProperties`, unless an `OAuth` of `schemaRegistryAuth` takes its place.
 
 ## A bearer token you already have
 

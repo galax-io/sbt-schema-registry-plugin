@@ -235,6 +235,23 @@ class ClientSettingsSpec extends AnyFlatSpec with Matchers with EitherValues {
     }
   }
 
+  it should "be starred whole when what follows its login does not read as an address" in {
+    Seq(
+      "https://me:p@ssword%40idp.example/token",
+      "https://me@corp.example%3Ahunter2%40idp.example/token",
+      "my@hunter2",
+    ).foreach { address =>
+      ClientSettings.shown(written(address)).values.toSeq should contain("***")
+      oauth.copy(tokenEndpoint = address).toString should startWith("OAuth(***,build,***")
+    }
+  }
+
+  it should "not be read when the authentication of the build takes its place" in {
+    Seq("", "file:///tmp/token", "https://me:hunter2@idp.example/token").foreach { address =>
+      read(auth = Some(oauth), properties = written(address)).value.tokenAddress shouldBe Some(oauth.tokenEndpoint)
+    }
+  }
+
   "Properties shown in a log" should "hide the login of an address in them" in {
     ClientSettings.shown(written("https://me:word@idp.example/token")).values.mkString should
       (include("***@idp.example/token") and not include "word")

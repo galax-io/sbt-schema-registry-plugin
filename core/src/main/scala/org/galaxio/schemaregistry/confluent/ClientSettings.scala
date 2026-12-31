@@ -93,7 +93,7 @@ object ClientSettings {
 
   /** A token address as it may be written to a log: one that does not read as an address may hold a password anywhere. */
   private[schemaregistry] def shownTokenAddress(address: String): String =
-    if (address.contains('@')) masked(address) else if (web(address)) address else "***"
+    if (web(withoutLogin(address))) masked(address) else "***"
 
   /** An address in its parts: the scheme, the login when it has one and the rest, which holds no `@`. A password that was not
     * percent-encoded can end the authority early and leave its tail in the rest, so such an address has no parts.
@@ -139,7 +139,9 @@ object ClientSettings {
                      "the addresses of schemaRegistryUrls name different contexts",
                    )
       _         <- auth.fold[Either[String, Unit]](Right(()))(usable)
-      _         <- kept.collect { case (key, value) if bare(key) == Issuer => value }
+      _         <- kept
+                     .filterNot(_ => auth.exists(isOAuth))
+                     .collect { case (key, value) if bare(key) == Issuer => value }
                      .foldLeft[Either[String, Unit]](Right(())) { (done, address) =>
                        done.flatMap(_ =>
                          tokenAddressRead(
@@ -177,6 +179,11 @@ object ClientSettings {
     }
 
     (passwords ++ written ++ values).filter(_.nonEmpty).distinct.sortBy(-_.length)
+  }
+
+  private val isOAuth: SchemaRegistryAuth => Boolean = {
+    case SchemaRegistryAuth.OAuth(_, _, _, _, _, _)                             => true
+    case SchemaRegistryAuth.BasicAuth(_, _) | SchemaRegistryAuth.BearerToken(_) => false
   }
 
   private val isBearer: SchemaRegistryAuth => Boolean = {
