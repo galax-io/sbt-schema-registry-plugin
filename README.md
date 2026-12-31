@@ -7,7 +7,7 @@
 
 An sbt 2 plugin that downloads Avro, Protobuf and JSON Schema definitions from a Confluent Schema Registry, with everything they refer to.
 
-This branch is version 2, which is being built: it downloads. Registration, the compatibility check and the listing of subjects come in later 2.x releases. Until then use 1.x for them, on its `release/1.*` branches.
+This branch is version 2, which is being built: it downloads. Registration, the compatibility check and the listing of subjects come in later 2.x releases. Until then use 1.x for them: its [documentation](https://github.com/galax-io/sbt-schema-registry-plugin/blob/release/1.13.0/docs/README.md) and code are on the `release/1.*` branches.
 
 ## Installation
 
