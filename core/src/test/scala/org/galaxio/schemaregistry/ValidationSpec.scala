@@ -76,6 +76,16 @@ class ValidationSpec extends AnyFlatSpec with Matchers {
     )
   }
 
+  it should "ask for each version once, also when one of them cannot be read" in {
+    val registry = InMemoryRegistry(Seq(held("ext", 2)))
+    val refers   = Seq(pinned("ext", 2), pinned("gone", 9))
+
+    val report = Validation(Seq(planned("a", refers*), planned("b", refers*)), registry, Parsing())
+
+    registry.calls shouldBe Seq(RegistryCall.Version("ext", 2), RegistryCall.Version("gone", 9))
+    report.problems should have size 2
+  }
+
   it should "tell a version that cannot be read, keep the cause and go on" in {
     val cause    = new RuntimeException("reset")
     val registry = InMemoryRegistry(

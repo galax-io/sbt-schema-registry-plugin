@@ -12,14 +12,12 @@ final case class PublicationReport(
 object Publication {
 
   private final case class Progress(versions: Map[String, Int], report: PublicationReport) {
-    def done(line: String): Progress    = copy(report = report.copy(done = report.done :+ line))
-    def warning(line: String): Progress = copy(report = report.copy(warnings = report.warnings :+ line))
-    def problem(line: String): Progress = copy(report = report.copy(problems = report.problems :+ line))
+    def done(line: String): Progress                                     = copy(report = report.copy(done = report.done :+ line))
+    def warning(line: String): Progress                                  = copy(report = report.copy(warnings = report.warnings :+ line))
+    def problem(line: String, cause: Option[Throwable] = None): Progress =
+      copy(report = report.copy(problems = report.problems :+ line, causes = report.causes ++ cause))
 
-    def failure(subject: String, error: RegistryError): Progress = {
-      val told = problem(s"$subject: ${error.message}")
-      told.copy(report = told.report.copy(causes = report.causes ++ error.cause))
-    }
+    def failure(subject: String, error: RegistryError): Progress = problem(s"$subject: ${error.message}", error.cause)
 
     def at(subject: String, version: Int): Progress = copy(versions = versions.updated(subject, version))
   }
@@ -112,15 +110,16 @@ object Publication {
       case Right(Registered(id, None))                       =>
         version(subject, draft, registry) match {
           case Right(version) => numbered(version, id)
-          case Left(reason)   => progress.problem(s"$subject: it is written, but its version cannot be read: $reason")
+          case Left(error)    =>
+            progress.problem(s"$subject: it is written, but its version cannot be read: ${error.message}", error.cause)
         }
     }
   }
 
-  private def version(subject: String, draft: Draft, registry: PublishingRegistry): Either[String, Int] =
+  private def version(subject: String, draft: Draft, registry: PublishingRegistry): Either[RegistryError, Int] =
     registry.find(subject, draft) match {
       case Right(Found.Version(_, version))            => Right(version)
-      case Right(Found.Unregistered | Found.NoSubject) => Left("the registry does not find it")
-      case Left(error)                                 => Left(error.message)
+      case Right(Found.Unregistered | Found.NoSubject) => Left(RegistryError.Permanent("the registry does not find it"))
+      case Left(error)                                 => Left(error)
     }
 }

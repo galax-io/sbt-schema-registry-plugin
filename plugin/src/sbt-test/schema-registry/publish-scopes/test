@@ -1,5 +1,6 @@
 # the list of the project is published without a configuration, the list of Test only by Test
 > own/schemaRegistryRegister
+> own/first
 > own/Test/schemaRegistryRegister
 > own/both
 > apart/schemaRegistryRegister

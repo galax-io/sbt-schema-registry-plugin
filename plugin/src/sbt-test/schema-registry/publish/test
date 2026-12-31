@@ -13,6 +13,10 @@
 > proto/check
 > jsonSchemas/schemaRegistryRegister
 > jsonSchemas/check
+# without normalizing, another order of the keys is another version
+> jsonSchemas/shuffle
+> jsonSchemas/schemaRegistryRegister
+> jsonSchemas/shuffled
 # a reference with a version is taken as it is
 > foreign/schemaRegistryRegister
 > foreign/check

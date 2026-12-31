@@ -27,10 +27,16 @@ registered := Def.uncached {
   Scenario.expect("versions of money", Scenario.versions(subject("money")), "[1]")
   Scenario.expect("versions of line", Scenario.versions(subject("line")), "[1]")
   Scenario.expect("versions of kept", Scenario.versions(subject("kept")), "[1,2]")
+  val kept = Scenario.version(subject("kept"), 2)
+  Scenario.expect(s"the order as written in $kept", kept.indexOf("cents") < kept.indexOf("amount"), true)
 }
 
 checked := Def.uncached {
   val logs = ((ThisBuild / baseDirectory).value / "target" ** "out").get().filter(_.isFile).map(IO.read(_)).mkString("\n")
+  Seq("money" -> "normalize=true", "kept" -> "normalize=false").foreach { (part, flag) =>
+    val checks = Scenario.proxy.targets.filter(_.startsWith(s"/compatibility/subjects/${subject(part)}/"))
+    Scenario.expect(s"$flag in the checks $checks", checks.nonEmpty && checks.forall(_.contains(flag)), true)
+  }
   Scenario.expect("money is compatible", logs.contains(s"${subject("money")}: compatible"), true)
   Scenario.expect("money is taken for another", logs.contains(s"${subject("money")} differs"), false)
 }

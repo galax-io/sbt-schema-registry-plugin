@@ -45,6 +45,17 @@ object Scenario {
     require(response.statusCode == 200, s"configuring $subject failed: ${response.statusCode} ${response.body}")
   }
 
+  /** Sets the mode of a subject, such as `READONLY`. */
+  def mode(subject: String, mode: String): Unit = {
+    val request  = HttpRequest
+      .newBuilder(URI.create(s"$registry/mode/${segment(subject)}"))
+      .header("Content-Type", "application/vnd.schemaregistry.v1+json")
+      .PUT(HttpRequest.BodyPublishers.ofString(s"""{"mode":${quoted(mode)}}"""))
+      .build()
+    val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+    require(response.statusCode == 200, s"setting the mode of $subject failed: ${response.statusCode} ${response.body}")
+  }
+
   /** An Avro record of the namespace `it` with one field for every named type it uses, or one string field. */
   def record(name: String, uses: String*): String = {
     val fields =

@@ -39,8 +39,16 @@ final class ConfluentParser(load: String => Option[Class[?]]) extends SchemaPars
           val parser = provider.asSubclass(classOf[SchemaProvider]).getDeclaredConstructor().newInstance()
           parser.configure(Map(SchemaProvider.SCHEMA_VERSION_FETCHER_CONFIG -> fetcher(referred)).asJava)
           parser.parseSchemaOrElseThrow(rest(schema), true, false).validate(false)
-        }.toEither.left.map(failure => Option(failure.getMessage).getOrElse(failure.getClass.getSimpleName))
+        }.toEither.left.map(reason)
     }
+  }
+
+  /** What the parser says and what lies at the bottom of it: the first alone is often only "Invalid JSON". */
+  private def reason(failure: Throwable): String = {
+    val causes   = Iterator.iterate(Option(failure))(_.flatMap(at => Option(at.getCause))).takeWhile(_.isDefined).flatten
+    val messages = causes.take(8).map(at => Option(at.getMessage).getOrElse(at.getClass.getSimpleName)).toSeq
+
+    (messages.take(1) ++ messages.takeRight(1)).distinct.mkString(": ")
   }
 
   private def fetcher(referred: Map[SubjectVersion, Schema]): SchemaVersionFetcher =

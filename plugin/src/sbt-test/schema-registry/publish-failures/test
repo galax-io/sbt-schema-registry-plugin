@@ -11,3 +11,11 @@
 > lose
 > lost/schemaRegistryRegister
 > lost/once
+# a write that an address keeps refusing goes to the next one
+> unwell/refuse
+> unwell/schemaRegistryRegister
+> unwell/moved
+# a version the registry does not have, and a subject that is read only, are told
+> vanished/absent
+> locked/lock
+> locked/closed

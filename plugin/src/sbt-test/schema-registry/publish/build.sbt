@@ -3,6 +3,8 @@ val check     = taskKey[Unit]("checks what the registration did")
 val unchanged = taskKey[Unit]("checks that a repeat made no version")
 val evolve    = taskKey[Unit]("adds a field to the schema of money and forgets the requests")
 val evolved   = taskKey[Unit]("checks that the change gave new versions to money and to what refers to it")
+val shuffle   = taskKey[Unit]("writes the keys of a JSON Schema in another order")
+val shuffled  = taskKey[Unit]("checks that without normalizing another order is another version")
 
 def subject(part: String): String = Scenario.subject(part)
 
@@ -19,6 +21,11 @@ def refers(part: String, version: Int, name: String, to: String, toVersion: Int)
 
 def schemas: Def.Initialize[File] = Def.setting((ThisBuild / baseDirectory).value / "schemas")
 
+def logged(base: File, parts: Seq[String]): Unit = {
+  val logs = (base / "target" ** "out").get().filter(_.isFile).map(IO.read(_)).mkString("\n")
+  parts.foreach(part => Scenario.expect(s"the log line of $part", logs.contains(s"${subject(part)}: version 1, id "), true))
+}
+
 def throughProxy: Def.Setting[Seq[String]] = schemaRegistryUrls := Seq(Scenario.proxy.url)
 
 lazy val avro = project.settings(
@@ -34,10 +41,7 @@ lazy val avro = project.settings(
     refers("line", 1, "it.Money", "money", 1)
     Scenario.expect("writes", Scenario.writes, 3)
     Scenario.expect("lookups", Scenario.lookups(Scenario.proxy), 0)
-    val logs = ((ThisBuild / baseDirectory).value / "target" ** "out").get().filter(_.isFile).map(IO.read(_)).mkString("\n")
-    Seq("money", "line", "order").foreach { part =>
-      Scenario.expect(s"the log line of $part", logs.contains(s"${subject(part)}: version 1, id "), true)
-    }
+    logged((ThisBuild / baseDirectory).value, Seq("money", "line", "order"))
     Scenario.proxy.reset()
   },
   unchanged                   := Def.uncached {
@@ -64,6 +68,7 @@ lazy val proto = project.settings(
     refers("p-order", 1, "line.proto", "p-line", 1)
     refers("p-line", 1, "money.proto", "p-money", 1)
     Scenario.expect("writes", Scenario.writes, 3)
+    logged((ThisBuild / baseDirectory).value, Seq("p-money", "p-line", "p-order"))
     Scenario.proxy.reset()
   },
 )
@@ -80,6 +85,14 @@ lazy val jsonSchemas = project.settings(
     refers("j-order", 1, "line.json", "j-line", 1)
     refers("j-line", 1, "money.json", "j-money", 1)
     Scenario.expect("writes", Scenario.writes, 3)
+    logged((ThisBuild / baseDirectory).value, Seq("j-money", "j-line", "j-order"))
+    Scenario.proxy.reset()
+  },
+  shuffle                     := Def.uncached {
+    IO.write(schemas.value / "money.json", """{"type":"object","title":"Money","properties":{"amount":{"type":"integer"}}}""")
+  },
+  shuffled                    := Def.uncached {
+    versions("j-money", "[1,2]")
     Scenario.proxy.reset()
   },
 )

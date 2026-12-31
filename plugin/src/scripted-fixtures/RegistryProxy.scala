@@ -15,6 +15,7 @@ import scala.util.matching.Regex
 final class RegistryProxy(target: String, tls: Option[SSLContext] = None, asksForCertificate: Boolean = false) {
 
   private val seen    = new ConcurrentLinkedQueue[String]
+  private val asked   = new ConcurrentLinkedQueue[String]
   private def loopback = new InetSocketAddress("127.0.0.1", 0)
 
   private val fault   = new AtomicReference(Option.empty[RegistryProxy.Fault])
@@ -57,8 +58,12 @@ final class RegistryProxy(target: String, tls: Option[SSLContext] = None, asksFo
   /** The paths of the requests received since the last `reset`, without their query strings. */
   def requests: Seq[String] = seen.asScala.toSeq
 
+  /** The same requests with their query strings. */
+  def targets: Seq[String] = asked.asScala.toSeq
+
   def reset(): Unit = {
     seen.clear()
+    asked.clear()
     highest.set(0)
   }
 
@@ -92,6 +97,7 @@ final class RegistryProxy(target: String, tls: Option[SSLContext] = None, asksFo
   private def answer(exchange: HttpExchange): Unit = {
     val path = exchange.getRequestURI.getPath
     seen.add(path)
+    asked.add(exchange.getRequestURI.toString)
     highest.accumulateAndGet(running.incrementAndGet(), (most, now) => math.max(most, now))
     try {
       Thread.sleep(pause.get.toLong)

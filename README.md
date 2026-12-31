@@ -55,7 +55,7 @@ sbt schemaRegistryTestCompatibility   # would the registry accept them
 sbt schemaRegistryRegister            # publish, `shop-money` first
 ```
 
-More in [publish schemas](docs/how-to/publish-schemas.md).
+`schemaRegistryValidate` needs the parsers of Confluent for Protobuf and JSON Schema in `project/plugins.sbt`; registration and the compatibility check need none. With `schemaRegistryNormalize := true` the registry normalizes what it is given, which can give a subject a new version. More in [publish schemas](docs/how-to/publish-schemas.md).
 
 ## Schemas of the tests
 

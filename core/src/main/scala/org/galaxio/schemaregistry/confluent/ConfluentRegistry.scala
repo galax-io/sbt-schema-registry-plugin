@@ -1,6 +1,7 @@
 package org.galaxio.schemaregistry
 package confluent
 
+import com.fasterxml.jackson.core.JsonProcessingException
 import io.confluent.kafka.schemaregistry.client.CachedSchemaRegistryClient
 import io.confluent.kafka.schemaregistry.client.rest.RestService
 import io.confluent.kafka.schemaregistry.client.rest.entities.requests.{RegisterSchemaRequest, RegisterSchemaResponse}
@@ -10,6 +11,8 @@ import io.confluent.kafka.schemaregistry.client.rest.exceptions.RestClientExcept
 import java.io.EOFException
 import java.net.{SocketException, SocketTimeoutException, UnknownHostException}
 import java.util.concurrent.atomic.AtomicInteger
+import javax.net.ssl.{SSLHandshakeException, SSLPeerUnverifiedException}
+import scala.annotation.tailrec
 import scala.jdk.CollectionConverters.*
 import scala.util.{Failure, Success, Try}
 
@@ -44,16 +47,25 @@ final class ConfluentRegistry(settings: ClientSettings) extends PublishingRegist
     asked("listing the subjects")(reads.rest.getAllSubjects()).flatMap(ConfluentRegistry.toSubjects)
 
   def register(subject: String, draft: Draft): Either[RegistryError, Registered] = {
-    val writer  = writers(failed.get % writers.size)
-    val written = asked(s"registering $subject")(
-      writer.rest.registerSchema(ConfluentRegistry.request(draft), subject, draft.normalize),
-    )
+    val written = sent(subject, draft, writers.size - 1).toEither.left
+      .map(ConfluentRegistry.writeError(s"registering $subject", _, settings.redact))
     written.left.foreach {
       case _: RegistryError.Transient => failed.incrementAndGet()
       case _                          => ()
     }
     written.flatMap(ConfluentRegistry.toRegistered)
   }
+
+  /** A handshake that fails has sent nothing, so the write goes on to the next address at once, as a read does. */
+  @tailrec private def sent(subject: String, draft: Draft, untried: Int): Try[RegisterSchemaResponse] =
+    Try(
+      writers(failed.get % writers.size).rest.registerSchema(ConfluentRegistry.request(draft), subject, draft.normalize),
+    ) match {
+      case Failure(_: (SSLHandshakeException | SSLPeerUnverifiedException)) if untried > 0 =>
+        failed.incrementAndGet()
+        sent(subject, draft, untried - 1)
+      case outcome                                                                         => outcome
+    }
 
   def find(subject: String, draft: Draft): Either[RegistryError, Found] =
     Try(reads.rest.lookUpSubjectVersion(ConfluentRegistry.request(draft), subject, draft.normalize, false)) match {
@@ -99,6 +111,17 @@ object ConfluentRegistry {
       case other if other.getClass.getName == NoResponse                                       =>
         RegistryError.Transient(message, trace)
       case _                                                                                   => RegistryError.Permanent(message, trace)
+    }
+  }
+
+  /** The failure of a write. An answer that cannot be read says nothing about whether the registry wrote, so it is one that may
+    * pass: the schema is looked up before it is written again.
+    */
+  private[confluent] def writeError(what: String, cause: Throwable, redact: String => String = identity): RegistryError = {
+    val failed = error(what, cause, redact)
+    cause match {
+      case _: JsonProcessingException => RegistryError.Transient(failed.message, failed.cause)
+      case _                          => failed
     }
   }
 

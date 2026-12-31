@@ -64,7 +64,12 @@ object PublicationPlan {
 
   private def reference(subject: String, written: SchemaReference, known: Set[String]): Either[String, PlannedReference] =
     written.version match {
-      case Some(version) if version >= 1  => Right(PlannedReference.Versioned(written.name, written.subject, version))
+      case Some(version) if version >= 1  =>
+        RegistrySubject
+          .validName(written.subject)
+          .left
+          .map(reason => s"$subject: $reason")
+          .map(_ => PlannedReference.Versioned(written.name, written.subject, version))
       case Some(version)                  => Left(s"$subject: the version of the reference ${written.name} must be 1 or more, not $version")
       case None if known(written.subject) => Right(PlannedReference.Sibling(written.name, written.subject))
       case None                           =>

@@ -1,5 +1,6 @@
 val both  = taskKey[Unit]("checks that each list was registered by its own command")
 val alone = taskKey[Unit]("checks that the tests took nothing of the list of Compile")
+val first = taskKey[Unit]("checks that the command without a configuration left the list of the tests alone")
 
 def subject(part: String): String = Scenario.subject(part)
 
@@ -14,7 +15,13 @@ lazy val own = project.settings(
   schemaRegistryUrls                 := Seq(Scenario.proxy.url),
   schemaRegistryRegistrations        := Seq(schema("common")),
   Test / schemaRegistryRegistrations := Seq(schema("of-tests")),
+  first                              := Def.uncached {
+    Scenario.expect("the common list", versions("common"), "[1]")
+    absent("of-tests")
+    Scenario.proxy.reset()
+  },
   both                               := Def.uncached {
+    Scenario.expect("writes of the tests", Scenario.writes, 1)
     Scenario.expect("the common list", versions("common"), "[1]")
     Scenario.expect("the list of the tests", versions("of-tests"), "[1]")
   },
@@ -26,7 +33,10 @@ lazy val compileOnly = project.settings(
   alone                                 := Def.uncached {
     absent("of-compile")
     Scenario.expect("requests", Scenario.spare.requests, Seq.empty)
-    val logs = ((ThisBuild / baseDirectory).value / "target" ** "out").get().filter(_.isFile).map(IO.read(_)).mkString("\n")
+    val logs = ((ThisBuild / baseDirectory).value / "target" ** "out").get()
+      .filter(file => file.isFile && file.getPath.toLowerCase.contains("compileonly"))
+      .map(IO.read(_))
+      .mkString("\n")
     Scenario.expect("a warning about the empty list", logs.contains("the list of registrations is empty"), true)
   },
 )

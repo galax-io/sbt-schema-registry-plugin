@@ -67,9 +67,10 @@ class PublicationSpec extends AnyFlatSpec with Matchers {
   }
 
   it should "leave out what refers to a schema whose version cannot be read" in {
+    val cause    = new RuntimeException("reset")
     val registry = InMemoryRegistry(
       Seq.empty,
-      failures = Map(lookup("money") -> RegistryError.Permanent("looking money up failed")),
+      failures = Map(lookup("money") -> RegistryError.Permanent("looking money up failed", Some(cause))),
       namesVersion = false,
     )
 
@@ -80,6 +81,7 @@ class PublicationSpec extends AnyFlatSpec with Matchers {
       "money: it is written, but its version cannot be read: looking money up failed",
       "line is not registered: it refers to money, which is not",
     )
+    report.causes shouldBe Seq(cause)
   }
 
   "A refused schema" should "take with it only what refers to it, directly or through another" in {

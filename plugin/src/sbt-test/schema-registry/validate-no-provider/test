@@ -1,1 +1,3 @@
 > told
+> set schemaRegistryRegistrations := Seq(SchemaRegistration(Scenario.subject("money"), baseDirectory.value / "schemas" / "money.json"))
+> toldJson

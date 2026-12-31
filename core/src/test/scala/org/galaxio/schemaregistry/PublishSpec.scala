@@ -4,7 +4,9 @@ import org.scalatest.EitherValues
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
+import java.net.{ServerSocket, SocketTimeoutException}
 import scala.concurrent.duration.*
+import scala.util.Using
 
 class PublishSpec extends AnyFlatSpec with Matchers with EitherValues with TempFolder {
 
@@ -27,10 +29,16 @@ class PublishSpec extends AnyFlatSpec with Matchers with EitherValues with TempF
   it should "tell every mistake of the registrations without asking the registry" in {
     val gone = Seq(SchemaRegistration("gone", folder.resolve("gone.avsc").toFile), SchemaRegistration("..", folder.toFile))
 
-    val refused = Publish.register(config(gone)).left.value
+    Using.resource(new ServerSocket(0)) { registry =>
+      val asked = config(gone, urls = Seq(s"http://localhost:${registry.getLocalPort}"))
 
-    refused should (include("gone.avsc") and include("not a subject name"))
-    refused should not include "registering"
+      Seq(Publish.register, Publish.check, Publish.validate).foreach { publish =>
+        publish(asked).left.value should (include("gone.avsc") and include("not a subject name"))
+      }
+
+      registry.setSoTimeout(200)
+      a[SocketTimeoutException] should be thrownBy registry.accept()
+    }
   }
 
   it should "warn about an empty list and need no address for it" in {

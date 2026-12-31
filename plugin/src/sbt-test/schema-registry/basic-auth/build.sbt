@@ -61,6 +61,8 @@ unregistered := Def.uncached {
     case Result.Value(_)        => sys.error("the registration succeeded")
   }
   Scenario.expect("a password in a message", messages.contains("hunter"), false)
+  Scenario.expect(s"a refusal in $messages", messages.contains("Unauthorized"), true)
+  Scenario.expect(s"the subject in $messages", messages.contains(subject("note")), true)
 }
 
 unchecked := Def.uncached {
@@ -69,4 +71,6 @@ unchecked := Def.uncached {
     case Result.Value(_)        => sys.error("the check succeeded")
   }
   Scenario.expect("a password in a message", messages.contains("hunter"), false)
+  Scenario.expect(s"a refusal in $messages", messages.contains("Unauthorized"), true)
+  Scenario.expect(s"the subject in $messages", messages.contains(subject("note")), true)
 }

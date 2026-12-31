@@ -57,7 +57,8 @@ lazy val incompatible = project.settings(
   ),
   mixed                       := Def.uncached {
     val message = failure(schemaRegistryTestCompatibility.result.value)
-    Seq(subject("price"), subject("name"), "incompatible").foreach(says(message, _))
+    Seq("price", "name").foreach(part => says(message, s"${subject(part)}: incompatible: "))
+    says(message, "errorType")
     Scenario.expect("the compatible one is not among the failures", message.contains(subject("tag")), false)
     says(logs((ThisBuild / baseDirectory).value), s"${subject("tag")}: compatible")
   },
@@ -67,7 +68,7 @@ lazy val transitive = project.settings(
   throughProxy,
   schemaRegistryRegistrations := Seq(SchemaRegistration(subject("history"), changed.value / "history.avsc")),
   since                       := Def.uncached {
-    says(failure(schemaRegistryTestCompatibility.result.value), subject("history"))
+    says(failure(schemaRegistryTestCompatibility.result.value), s"${subject("history")}: incompatible: ")
   },
 )
 
@@ -76,8 +77,9 @@ lazy val unregistered = project.settings(
   schemaRegistryRegistrations := linked(schemas.value, "u", "avsc", "it.Line", "it.Money"),
   missing                     := Def.uncached {
     val log = logs((ThisBuild / baseDirectory).value)
-    says(log, s"${subject("u-line")} is not checked")
-    says(log, s"${subject("u-order")} is not checked")
+    val warnings = log.linesIterator.filter(_.contains("warn")).mkString("\n")
+    says(warnings, s"${subject("u-line")} is not checked")
+    says(warnings, s"${subject("u-order")} is not checked")
     Scenario.expect("writes", Scenario.writes, 0)
     Scenario.expect("versions of money", Scenario.versions(subject("u-money")).contains("40401"), true)
   },

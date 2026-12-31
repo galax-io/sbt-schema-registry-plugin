@@ -6,6 +6,11 @@ val partial  = taskKey[Unit]("checks what a refused schema stops")
 val quiet    = taskKey[Unit]("checks that an empty list warns and asks nothing")
 val lose     = taskKey[Unit]("makes the answer to the next write be lost")
 val once     = taskKey[Unit]("checks that a write whose answer was lost was looked up and not sent again")
+val absent   = taskKey[Unit]("checks that a version the registry does not have is named")
+val closed   = taskKey[Unit]("checks that a subject that is read only is told as the registry tells it")
+val refuse   = taskKey[Unit]("makes the first address refuse every write")
+val lock     = taskKey[Unit]("makes the subject read only")
+val moved    = taskKey[Unit]("checks that the write went on to the next address")
 
 def subject(part: String): String = Scenario.subject(part)
 
@@ -30,7 +35,11 @@ lazy val cycle = project.settings(
     SchemaRegistration(subject("b"), schemas.value / "b.avsc", Seq(SchemaReference("it.A", subject("a")))),
   ),
   cycled                      := Def.uncached {
-    names(failure(schemaRegistryRegister.result.value), "cycle", subject("a"), subject("b"))
+    Seq(
+      schemaRegistryRegister.result.value,
+      schemaRegistryTestCompatibility.result.value,
+      schemaRegistryValidate.result.value,
+    ).foreach(outcome => names(failure(outcome), "cycle", subject("a"), subject("b")))
     silent()
   },
 )
@@ -70,7 +79,13 @@ lazy val refused = project.settings(
     SchemaRegistration(subject("note"), schemas.value / "note.avsc"),
   ),
   partial                     := Def.uncached {
-    names(failure(schemaRegistryRegister.result.value), subject("price"), subject("line"), subject("bill"))
+    names(
+      failure(schemaRegistryRegister.result.value),
+      subject("price"),
+      "incompatible",
+      s"${subject("line")} is not registered: it refers to ${subject("price")}, which is not",
+      s"${subject("bill")} is not registered: it refers to ${subject("line")}, which is not",
+    )
     Scenario.expect("versions of note", Scenario.versions(subject("note")), "[1]")
     Scenario.expect("versions of price", Scenario.versions(subject("price")), "[1]")
     Scenario.expect("line is not registered", Scenario.versions(subject("line")).contains("40401"), true)
@@ -96,6 +111,46 @@ lazy val lost = project.settings(
     Scenario.expect("versions", Scenario.versions(subject("lost")), "[1]")
     Scenario.expect("writes", Scenario.writes(Scenario.proxy) + Scenario.writes(Scenario.spare), 1)
     Scenario.expect("a lookup", Scenario.lookups(Scenario.proxy) + Scenario.lookups(Scenario.spare) >= 1, true)
+  },
+)
+
+lazy val vanished = project.settings(
+  throughProxy,
+  schemaRegistryRegistrations := Seq(
+    SchemaRegistration(subject("line2"), schemas.value / "line.avsc", Seq(SchemaReference("it.Price", subject("price"), 99))),
+  ),
+  absent                      := Def.uncached {
+    names(failure(schemaRegistryRegister.result.value), subject("line2"))
+    names(failure(schemaRegistryTestCompatibility.result.value), subject("line2"))
+    names(failure(schemaRegistryValidate.result.value), subject("line2"), s"version 99 of ${subject("price")}")
+    Scenario.expect("line2 is not registered", Scenario.versions(subject("line2")).contains("40401"), true)
+  },
+)
+
+lazy val locked = project.settings(
+  throughProxy,
+  schemaRegistryRegistrations := Seq(SchemaRegistration(subject("locked"), schemas.value / "note.avsc")),
+  lock                        := Def.uncached {
+    Scenario.mode(subject("locked"), "READONLY")
+  },
+  closed                      := Def.uncached {
+    names(failure(schemaRegistryRegister.result.value), subject("locked"), "read-only")
+  },
+)
+
+lazy val unwell = project.settings(
+  schemaRegistryUrls          := Seq(Scenario.proxy.url, Scenario.spare.url),
+  schemaRegistryRegistrations := Seq(SchemaRegistration(subject("moved"), schemas.value / "note.avsc")),
+  refuse                      := Def.uncached {
+    Scenario.proxy.reset()
+    Scenario.spare.reset()
+    Scenario.proxy.fail("/subjects/[^/]+/versions", 503)
+  },
+  moved                       := Def.uncached {
+    Scenario.expect("versions", Scenario.versions(subject("moved")), "[1]")
+    Scenario.expect("writes to the first address", Scenario.writes(Scenario.proxy), 1)
+    Scenario.expect("writes to the next one", Scenario.writes(Scenario.spare), 1)
+    Scenario.proxy.restore()
   },
 )
 

@@ -61,6 +61,13 @@ class PublicationPlanSpec extends AnyFlatSpec with Matchers with EitherValues wi
     )
   }
 
+  it should "refuse a reference with a version whose subject is not a name" in {
+    val bad = SchemaRegistration("a", file("a.avsc"), Seq(SchemaReference("x", "..", 1)))
+
+    problems(bad) should have size 1
+    problems(bad).mkString should include("not a subject name: '..'")
+  }
+
   it should "take the type from the extension of the file unless it is named" in {
     val planned = PublicationPlan(
       Seq(
