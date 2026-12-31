@@ -1,0 +1,41 @@
+> seed
+# both levels are written, one of them for a subject that is not registered yet
+> schemaRegistrySetCompatibility
+> levels
+# under a context in the address the global level is the one of the context
+> set schemaRegistryUrls := Seq(s"${Scenario.proxy.url}/contexts/.${Scenario.prefix}")
+> set schemaRegistryCompatibility := Map()
+> set schemaRegistryGlobalCompatibility := Some(CompatibilityLevel.Forward)
+> schemaRegistrySetCompatibility
+> inContext
+# the global level of the registry is written before the levels of the subjects
+> set schemaRegistryUrls := Seq(Scenario.proxy.url)
+> set schemaRegistryCompatibility := Map(Scenario.subject("orders") -> CompatibilityLevel.Full, Scenario.subject("new") -> CompatibilityLevel.ForwardTransitive)
+> set schemaRegistryGlobalCompatibility := Some(CompatibilityLevel.Backward)
+> schemaRegistrySetCompatibility
+> inOrder
+# a registration leaves the levels as they are
+> set schemaRegistryCompatibility := Map(Scenario.subject("orders") -> CompatibilityLevel.None)
+> set schemaRegistryRegistrations := Seq(SchemaRegistration(Scenario.subject("orders"), baseDirectory.value / "schemas" / "order.avsc"))
+> schemaRegistryRegister
+> untouched
+# nothing set asks nothing
+> set schemaRegistryCompatibility := Map()
+> set schemaRegistryGlobalCompatibility := None
+> schemaRegistrySetCompatibility
+> idle
+# a refused subject fails the task after the others are set
+> set schemaRegistryCompatibility := Map(Scenario.subject("bad") -> CompatibilityLevel.Full, Scenario.subject("good") -> CompatibilityLevel.Full)
+> deny
+-> schemaRegistrySetCompatibility
+> denied
+# after a lost answer the level is read and not written again
+> set schemaRegistryCompatibility := Map(Scenario.subject("lost") -> CompatibilityLevel.Full)
+> lose
+> schemaRegistrySetCompatibility
+> once
+# a name that is none is refused before any request
+> set schemaRegistryCompatibility := Map("a/b" -> CompatibilityLevel.Full, Scenario.subject("other") -> CompatibilityLevel.Full)
+> forget
+-> schemaRegistrySetCompatibility
+> misnamed

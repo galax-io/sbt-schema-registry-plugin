@@ -14,6 +14,7 @@ enum RegistryCall {
   case Check(subject: String, draft: Draft)
   case Versions(subject: String, deleted: Boolean)
   case Level(subject: Option[String])
+  case SetLevel(subject: Option[String], level: CompatibilityLevel)
 }
 
 /** How a write goes wrong. */
@@ -37,6 +38,7 @@ final class InMemoryRegistry(
   private val recorded = new ConcurrentLinkedQueue[RegistryCall]
   private val stored   = new AtomicReference(schemas.toVector)
   private val faults   = new AtomicReference(writeFaults)
+  private val held     = new AtomicReference(levels.map { case (subject, level) => Option(subject) -> level })
 
   def calls: Seq[RegistryCall] = recorded.asScala.toSeq
 
@@ -56,8 +58,7 @@ final class InMemoryRegistry(
 
   def register(subject: String, draft: Draft): Either[RegistryError, Registered] = {
     recorded.add(RegistryCall.Register(subject, draft))
-    val fault = faults.getAndUpdate(left => left.updated(subject, left.getOrElse(subject, Seq.empty).drop(1)))
-    fault.getOrElse(subject, Seq.empty).headOption match {
+    nextFault(subject) match {
       case Some(WriteFault.Fails(error)) => Left(error)
       case Some(WriteFault.LostAnswer)   =>
         store(subject, draft)
@@ -84,7 +85,33 @@ final class InMemoryRegistry(
     answer(RegistryCall.Versions(subject, deleted), Some(stored.get.filter(_.subject == subject).map(_.version)))
 
   def level(subject: Option[String]): Either[RegistryError, Option[String]] =
-    answer(RegistryCall.Level(subject), Some(subject.flatMap(levels.get)))
+    answer(RegistryCall.Level(subject), Some(held.get.get(subject)))
+
+  def setLevel(subject: Option[String], level: CompatibilityLevel): Either[RegistryError, Unit] = {
+    val call = RegistryCall.SetLevel(subject, level)
+    recorded.add(call)
+
+    def write(): Unit = {
+      held.updateAndGet(_.updated(subject, level.written))
+      ()
+    }
+
+    failures.get(call).toLeft(()).flatMap { _ =>
+      nextFault(subject.getOrElse("")) match {
+        case Some(WriteFault.Fails(error)) => Left(error)
+        case Some(WriteFault.LostAnswer)   =>
+          write()
+          Left(RegistryError.Transient("the answer is lost"))
+        case None                          => Right(write())
+      }
+    }
+  }
+
+  private def nextFault(subject: String): Option[WriteFault] =
+    faults
+      .getAndUpdate(left => left.updated(subject, left.getOrElse(subject, Seq.empty).drop(1)))
+      .getOrElse(subject, Seq.empty)
+      .headOption
 
   def close(): Unit = ()
 

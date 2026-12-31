@@ -84,6 +84,12 @@ object Scenario {
   /** One version of a subject as the registry answers it. */
   def version(subject: String, version: Int): String = read(s"subjects/${segment(subject)}/versions/$version")
 
+  /** The level set for a subject, or the registry's answer that none is set. */
+  def level(subject: String): String = read(s"config/${segment(subject)}")
+
+  /** The level of the registry, or of one of its contexts. */
+  def globalLevel(context: Option[String] = None): String = read(context.fold("config")(name => s"contexts/$name/config"))
+
   private def read(path: String): String =
     client.send(HttpRequest.newBuilder(URI.create(s"$registry/$path")).build(), HttpResponse.BodyHandlers.ofString()).body
 

@@ -10,4 +10,7 @@ trait AdministeredRegistry extends Registry {
     * is set there.
     */
   def level(subject: Option[String]): Either[RegistryError, Option[String]]
+
+  /** Writes the level of a subject, or of the registry or the context of its address when no subject is named. */
+  def setLevel(subject: Option[String], level: CompatibilityLevel): Either[RegistryError, Unit]
 }

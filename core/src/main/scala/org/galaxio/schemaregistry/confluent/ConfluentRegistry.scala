@@ -50,25 +50,29 @@ final class ConfluentRegistry(settings: ClientSettings) extends PublishingRegist
       .flatMap(ConfluentRegistry.toSubjects)
       .map(_.map(settings.unqualified))
 
-  def register(subject: String, draft: Draft): Either[RegistryError, Registered] = {
-    val (address, outcome) = sent(subject, draft, writers.size - 1)
-    val written            = outcome.toEither.left.map(ConfluentRegistry.writeError(s"registering $subject", _, settings.redact))
-    written.left.foreach {
+  def register(subject: String, draft: Draft): Either[RegistryError, Registered] =
+    written(s"registering $subject")(_.registerSchema(ConfluentRegistry.request(draft), subject, draft.normalize))
+      .flatMap(ConfluentRegistry.toRegistered)
+
+  private def written[A](what: String)(write: RestService => A): Either[RegistryError, A] = {
+    val (address, outcome) = sent(write, writers.size - 1)
+    val answered           = outcome.toEither.left.map(ConfluentRegistry.writeError(what, _, settings.redact))
+    answered.left.foreach {
       case _: RegistryError.Transient => passOver(address)
       case _                          => ()
     }
-    written.flatMap(ConfluentRegistry.toRegistered)
+    answered
   }
 
   /** A write goes to the address that a read would ask now, and tells which one. A handshake that fails has sent nothing, so
     * the write goes on to the next address at once, as a read does.
     */
-  @tailrec private def sent(subject: String, draft: Draft, untried: Int): (String, Try[RegisterSchemaResponse]) = {
+  @tailrec private def sent[A](write: RestService => A, untried: Int): (String, Try[A]) = {
     val address = reads.rest.getBaseUrls.current()
-    Try(writers(address).rest.registerSchema(ConfluentRegistry.request(draft), subject, draft.normalize)) match {
+    Try(write(writers(address).rest)) match {
       case Failure(_: ConfluentRegistry.NothingSent) if untried > 0 =>
         passOver(address)
-        sent(subject, draft, untried - 1)
+        sent(write, untried - 1)
       case outcome                                                  => (address, outcome)
     }
   }
@@ -103,6 +107,11 @@ final class ConfluentRegistry(settings: ClientSettings) extends PublishingRegist
       case Failure(cause)                                     =>
         Left(ConfluentRegistry.error("reading a compatibility level", cause, settings.redact))
     }
+
+  def setLevel(subject: Option[String], level: CompatibilityLevel): Either[RegistryError, Unit] =
+    written(s"setting the compatibility level of ${subject.getOrElse("the registry")}")(
+      _.updateCompatibility(level.written, subject.orNull),
+    ).map(_ => ())
 
   def close(): Unit = (reads +: writers.values.toSeq).distinct.foreach(_.close())
 

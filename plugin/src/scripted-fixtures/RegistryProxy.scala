@@ -16,6 +16,7 @@ final class RegistryProxy(target: String, tls: Option[SSLContext] = None, asksFo
 
   private val seen    = new ConcurrentLinkedQueue[String]
   private val asked   = new ConcurrentLinkedQueue[String]
+  private val verbs   = new ConcurrentLinkedQueue[String]
   private val carried = new ConcurrentLinkedQueue[(String, String)]
   private def loopback = new InetSocketAddress("127.0.0.1", 0)
 
@@ -62,12 +63,16 @@ final class RegistryProxy(target: String, tls: Option[SSLContext] = None, asksFo
   /** The same requests with their query strings. */
   def targets: Seq[String] = asked.asScala.toSeq
 
+  /** The methods of the same requests. */
+  def methods: Seq[String] = verbs.asScala.toSeq
+
   /** The values of a header in the requests since the last `reset`, one per request that has it. */
   def header(name: String): Seq[String] = carried.asScala.toSeq.collect { case (key, value) if key.equalsIgnoreCase(name) => value }
 
   def reset(): Unit = {
     seen.clear()
     asked.clear()
+    verbs.clear()
     carried.clear()
     highest.set(0)
   }
@@ -103,6 +108,7 @@ final class RegistryProxy(target: String, tls: Option[SSLContext] = None, asksFo
     val path = exchange.getRequestURI.getPath
     seen.add(path)
     asked.add(exchange.getRequestURI.toString)
+    verbs.add(exchange.getRequestMethod)
     for {
       (name, values) <- exchange.getRequestHeaders.asScala
       value          <- values.asScala
