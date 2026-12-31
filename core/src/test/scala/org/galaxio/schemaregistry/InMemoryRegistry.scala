@@ -35,13 +35,14 @@ final class InMemoryRegistry(
     namesVersion: Boolean = true,
     incompatible: Map[String, Seq[String]] = Map.empty,
     levels: Map[String, String] = Map.empty,
+    softDeleted: Set[(String, Int)] = Set.empty,
 ) extends PublishingRegistry, AdministeredRegistry {
   private val recorded = new ConcurrentLinkedQueue[RegistryCall]
   private val stored   = new AtomicReference(schemas.toVector)
   private val faults   = new AtomicReference(writeFaults)
   private val held     = new AtomicReference(levels.map { case (subject, level) => Option(subject) -> level })
 
-  private val softened = new AtomicReference(Set.empty[(String, Int)])
+  private val softened = new AtomicReference(softDeleted)
 
   def calls: Seq[RegistryCall] = recorded.asScala.toSeq
 

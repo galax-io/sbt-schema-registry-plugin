@@ -72,4 +72,34 @@ class RetryingAdministeredRegistrySpec extends AnyFlatSpec with Matchers with Ei
       removal(None, permanent = false),
     )
   }
+
+  "A level the registry did not take while another is set" should "be written again" in {
+    val registry =
+      InMemoryRegistry(Seq.empty, writeFaults = Map("a" -> Seq(WriteFault.Fails(busy))), levels = Map("a" -> "NONE"))
+
+    set(registry).value shouldBe ()
+    registry.calls shouldBe Seq(write, read, write)
+  }
+
+  private def softened(fault: WriteFault) =
+    InMemoryRegistry(two, writeFaults = Map("a" -> Seq(fault)), softDeleted = Set("a" -> 1, "a" -> 2))
+
+  "A deletion for good the registry did not take" should "be made again while the soft-deleted versions are held" in {
+    Seq(None -> Seq(1, 2), Some(2) -> Seq(2)).foreach { case (version, numbers) =>
+      val registry = softened(WriteFault.Fails(busy))
+
+      deleting(registry).delete("a", version, permanent = true).value shouldBe Deleted.Versions(numbers)
+      registry.calls shouldBe
+        Seq(removal(version, permanent = true), listing(deleted = true), removal(version, permanent = true))
+    }
+  }
+
+  "A deletion for good whose answer is lost" should "be seen in the versions that are left" in {
+    Seq(None -> Seq.empty, Some(2) -> Seq(2)).foreach { case (version, numbers) =>
+      val registry = softened(WriteFault.LostAnswer)
+
+      deleting(registry).delete("a", version, permanent = true).value shouldBe Deleted.Versions(numbers)
+      registry.calls shouldBe Seq(removal(version, permanent = true), listing(deleted = true))
+    }
+  }
 }

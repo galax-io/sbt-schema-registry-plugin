@@ -88,4 +88,26 @@ class SubjectListSpec extends AnyFlatSpec with Matchers with EitherValues {
       SubjectList.run(access, None, parallelism).left.value should include("schemaRegistryParallelism")
     }
   }
+
+  it should "put the names in order whatever order the registry gives them in" in {
+    val held = registry()
+
+    val shuffled = new AdministeredRegistry {
+      export held.{close, delete, latest, level, setLevel, version, versions}
+
+      def subjects(): Either[RegistryError, Seq[String]] = held.subjects().map(_.reverse)
+    }
+
+    SubjectList.of(shuffled, None, 1).value.subjects.map(_.name) shouldBe Seq("orders", "users")
+  }
+
+  it should "say that there is none when no name holds the filter" in {
+    SubjectList.of(registry(), Some("nothing"), 1).value.lines shouldBe Seq("Found 0 subject(s):")
+  }
+
+  it should "take the filter in any case against names in any case" in {
+    val mixed = InMemoryRegistry(Seq(TestSchemas.schema("Orders-Value", 1)))
+
+    SubjectList.of(mixed, Some("orders-v"), 1).value.subjects.map(_.name) shouldBe Seq("Orders-Value")
+  }
 }
