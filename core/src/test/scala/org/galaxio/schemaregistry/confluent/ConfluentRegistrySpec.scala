@@ -1,6 +1,7 @@
 package org.galaxio.schemaregistry
 package confluent
 
+import com.sun.net.httpserver.HttpServer
 import io.confluent.kafka.schemaregistry.client.rest.entities.Schema as RestSchema
 import io.confluent.kafka.schemaregistry.client.rest.entities.requests.RegisterSchemaResponse
 import io.confluent.kafka.schemaregistry.client.rest.exceptions.RestClientException
@@ -9,8 +10,6 @@ import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
 import java.io.IOException
-import com.sun.net.httpserver.HttpServer
-
 import java.net.{InetSocketAddress, ServerSocket}
 import java.nio.charset.StandardCharsets.UTF_8
 import scala.concurrent.duration.*
