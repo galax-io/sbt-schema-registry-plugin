@@ -13,6 +13,16 @@
 > set schemaRegistryAuth := Some(SchemaRegistryAuth.OAuth(TokenServer.url, "build", TokenServer.secret, Some("schema-registry"), Some("lsrc-1"), Some("pool-1")))
 > schemaRegistryDownload
 > optionalSent
+# the other tasks sign their requests the same way
+> schemaRegistryListSubjects
+> listedWithToken
+# a registry that repeats the token it was given does not get it printed
+> repeatToken
+> set schemaRegistryAuth := Some(SchemaRegistryAuth.BearerToken("static-token-value"))
+> refused
+> set schemaRegistryAuth := Some(SchemaRegistryAuth.OAuth(TokenServer.url, "build", TokenServer.secret))
+> refused
+> stopRepeating
 # a wrong secret is refused and never shown
 > set schemaRegistryAuth := Some(SchemaRegistryAuth.OAuth(TokenServer.url, "build", "wrong-secret"))
 > refused

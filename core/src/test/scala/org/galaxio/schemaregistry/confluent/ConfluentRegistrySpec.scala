@@ -9,7 +9,9 @@ import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
 import java.io.IOException
-import java.net.ServerSocket
+import com.sun.net.httpserver.HttpServer
+
+import java.net.{InetSocketAddress, ServerSocket}
 import java.nio.charset.StandardCharsets.UTF_8
 import scala.concurrent.duration.*
 import scala.util.Using
@@ -113,5 +115,38 @@ class ConfluentRegistrySpec extends AnyFlatSpec with Matchers with EitherValues 
     ConfluentRegistry.noLevel(refused(40408)) shouldBe true
     ConfluentRegistry.noLevel(refused(40401)) shouldBe true
     ConfluentRegistry.noLevel(new IOException("cut off")) shouldBe false
+  }
+
+  "A token that was issued to the client" should "be in no message of a refusal that repeats it" in {
+    val echo = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+    echo.createContext(
+      "/",
+      exchange => {
+        val token = exchange.getRequestHeaders.getFirst("Authorization").stripPrefix("Bearer ")
+        val body  = s"""{"error_code":401,"message":"refused: $token"}""".getBytes(UTF_8)
+        exchange.getResponseHeaders.add("Content-Type", "application/vnd.schemaregistry.v1+json")
+        exchange.sendResponseHeaders(401, body.length.toLong)
+        exchange.getResponseBody.write(body)
+        exchange.close()
+      },
+    )
+    echo.start()
+
+    try {
+      val provider = Map(
+        "bearer.auth.credentials.source"    -> "CUSTOM",
+        "bearer.auth.custom.provider.class" -> classOf[IssuingProvider].getName,
+      )
+      val settings =
+        ClientSettings.from(Seq(s"http://127.0.0.1:${echo.getAddress.getPort}"), None, provider, 5.seconds).value
+
+      Using.resource(ConfluentRegistry.opened(settings).value) { registry =>
+        val refusal = registry.latest("orders").left.value
+        val causes  = Iterator.iterate(refusal.cause.orNull)(_.getCause).takeWhile(Option(_).isDefined).map(_.getMessage)
+
+        refusal.message should include("refused: ***")
+        (refusal.message +: causes.toSeq).filter(_.contains(IssuingProvider.token)) shouldBe empty
+      }
+    } finally echo.stop(0)
   }
 }

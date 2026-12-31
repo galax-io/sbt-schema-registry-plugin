@@ -9,6 +9,7 @@ import io.confluent.kafka.schemaregistry.client.rest.exceptions.RestClientExcept
 
 import java.io.{EOFException, IOException}
 import java.net.{SocketException, SocketTimeoutException, UnknownHostException}
+import java.util.concurrent.ConcurrentHashMap
 import java.util.function.BiFunction
 import javax.net.ssl.{SSLHandshakeException, SSLPeerUnverifiedException}
 import scala.annotation.tailrec
@@ -20,8 +21,12 @@ import scala.util.{Failure, Success, Try}
   */
 final class ConfluentRegistry(settings: ClientSettings) extends PublishingRegistry, AdministeredRegistry {
 
+  private val issued = ConcurrentHashMap.newKeySet[String]()
+
+  private def redact(text: String): String = issued.asScala.foldLeft(settings.redact(text))(_.replace(_, "***"))
+
   private final class Client(urls: Seq[String]) extends AutoCloseable {
-    val rest: RestService = RestService(urls.asJava)
+    val rest: RestService = RememberingRestService(urls, token => { val _ = issued.add(token) })
 
     private val configured =
       Option.when(settings.configs.nonEmpty)(CachedSchemaRegistryClient(rest, 1, settings.configs.asJava))
@@ -61,7 +66,7 @@ final class ConfluentRegistry(settings: ClientSettings) extends PublishingRegist
 
   /** A write that may have passed makes the next request go to the next address. */
   private def failedWrite(address: String, what: String, cause: Throwable): RegistryError = {
-    val failed = ConfluentRegistry.writeError(what, cause, settings.redact)
+    val failed = ConfluentRegistry.writeError(what, cause, redact)
     failed match {
       case _: RegistryError.Transient => passOver(address)
       case _                          => ()
@@ -88,7 +93,7 @@ final class ConfluentRegistry(settings: ClientSettings) extends PublishingRegist
     Try(reads.rest.lookUpSubjectVersion(ConfluentRegistry.request(draft), subject, draft.normalize, false)) match {
       case Success(answer) => ConfluentRegistry.toFound(answer)
       case Failure(cause)  =>
-        ConfluentRegistry.absent(cause).toRight(ConfluentRegistry.error(s"looking $subject up", cause, settings.redact))
+        ConfluentRegistry.absent(cause).toRight(ConfluentRegistry.error(s"looking $subject up", cause, redact))
     }
 
   /** Against the versions that the level of the subject names: the client's own check asks about the latest version only. */
@@ -102,7 +107,7 @@ final class ConfluentRegistry(settings: ClientSettings) extends PublishingRegist
       case Success(answer)                                          => ConfluentRegistry.toVersions(answer)
       case Failure(cause) if ConfluentRegistry.noSuchSubject(cause) => Right(Seq.empty)
       case Failure(cause)                                           =>
-        Left(ConfluentRegistry.error(s"listing the versions of $subject", cause, settings.redact))
+        Left(ConfluentRegistry.error(s"listing the versions of $subject", cause, redact))
     }
 
   def level(subject: Option[String]): Either[RegistryError, Option[String]] =
@@ -110,7 +115,7 @@ final class ConfluentRegistry(settings: ClientSettings) extends PublishingRegist
       case Success(config)                                    => Right(Option(config).flatMap(set => Option(set.getCompatibilityLevel)))
       case Failure(cause) if ConfluentRegistry.noLevel(cause) => Right(None)
       case Failure(cause)                                     =>
-        Left(ConfluentRegistry.error("reading a compatibility level", cause, settings.redact))
+        Left(ConfluentRegistry.error("reading a compatibility level", cause, redact))
     }
 
   def setLevel(subject: Option[String], level: CompatibilityLevel): Either[RegistryError, Unit] =
@@ -126,7 +131,7 @@ final class ConfluentRegistry(settings: ClientSettings) extends PublishingRegist
       case Success(numbers) => ConfluentRegistry.toVersions(numbers).map(Deleted.Versions(_))
       case Failure(cause)   =>
         ConfluentRegistry
-          .otherDeletion(cause, settings.redact)
+          .otherDeletion(cause, redact)
           .fold[Either[RegistryError, Deleted]](Left(failedWrite(address, s"deleting $asked", cause)))(Right(_))
     }
   }
@@ -143,7 +148,7 @@ final class ConfluentRegistry(settings: ClientSettings) extends PublishingRegist
   def close(): Unit = (reads +: writers.values.toSeq).distinct.foreach(_.close())
 
   private def asked[A](what: String)(call: => A): Either[RegistryError, A] =
-    Try(call).toEither.left.map(ConfluentRegistry.error(what, _, settings.redact))
+    Try(call).toEither.left.map(ConfluentRegistry.error(what, _, redact))
 }
 
 object ConfluentRegistry {

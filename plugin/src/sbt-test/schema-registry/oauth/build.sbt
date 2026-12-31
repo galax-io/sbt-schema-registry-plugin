@@ -5,6 +5,9 @@ val oauthSent      = taskKey[Unit]("checks that the token was fetched and sent")
 val optionalSent   = taskKey[Unit]("checks that the scope, the cluster and the pool were sent")
 val refused        = taskKey[Unit]("checks that the download fails and that no message holds a secret")
 val notAsked       = taskKey[Unit]("checks that the download fails and that nothing was asked")
+val listedWithToken  = taskKey[Unit]("checks that the list was asked for with the token")
+val repeatToken      = taskKey[Unit]("makes the registry refuse and repeat the token it was given")
+val stopRepeating    = taskKey[Unit]("makes the registry answer again")
 val listOthers     = taskKey[Unit]("puts another address on Kafka's list")
 val listedOnce     = taskKey[Unit]("checks that the address was added once and the other one kept")
 
@@ -13,7 +16,12 @@ val allowed     = "org.apache.kafka.sasl.oauthbearer.allowed.urls"
 
 def messages(outcome: Result[Unit]): String =
   outcome match {
-    case Result.Inc(incomplete) => Incomplete.allExceptions(incomplete).map(_.getMessage).mkString("\n")
+    case Result.Inc(incomplete) =>
+      Incomplete
+        .allExceptions(incomplete)
+        .flatMap(failure => Iterator.iterate(failure)(_.getCause).takeWhile(_ != null).take(16))
+        .map(_.getMessage)
+        .mkString("\n")
     case Result.Value(_)        => sys.error("the download succeeded")
   }
 
@@ -74,6 +82,21 @@ notAsked := Def.uncached {
   secretFree("a message", messages(schemaRegistryDownload.result.value))
   Scenario.expect("requests to the registry", Scenario.proxy.requests, Seq.empty[String])
   Scenario.expect("requests for a token", TokenServer.requests, Seq.empty[String])
+}
+
+listedWithToken := Def.uncached {
+  val sent = Scenario.proxy.header("Authorization")
+  Scenario.expect("requests", sent.nonEmpty, true)
+  Scenario.expect("tokens", sent.distinct, Seq(s"Bearer ${TokenServer.token}"))
+  Scenario.proxy.reset()
+}
+
+repeatToken := Def.uncached {
+  Scenario.proxy.repeatToken(true)
+}
+
+stopRepeating := Def.uncached {
+  Scenario.proxy.repeatToken(false)
 }
 
 listOthers := Def.uncached {
