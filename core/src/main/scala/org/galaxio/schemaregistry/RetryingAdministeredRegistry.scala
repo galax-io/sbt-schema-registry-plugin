@@ -22,5 +22,24 @@ final class RetryingAdministeredRegistry(registry: AdministeredRegistry, retries
       registry.setLevel(subject, level),
     )(registry.level(subject).map(held => Option.when(held.contains(level.written))(())))
 
+  def delete(subject: String, version: Option[Int], permanent: Boolean): Either[RegistryError, Deleted] =
+    retry.write(s"deleting $subject", "deleted")(registry.delete(subject, version, permanent))(
+      done(subject, version, permanent),
+    )
+
+  /** What the registry holds tells whether a deletion was made: nothing when the target is still there to delete. */
+  private def done(subject: String, version: Option[Int], permanent: Boolean): Either[RegistryError, Option[Deleted]] = {
+    val held: Seq[Int] => Boolean  = numbers => version.fold(numbers.nonEmpty)(numbers.contains)
+    val named: Seq[Int] => Deleted = numbers => Deleted.Versions(version.fold(numbers)(Seq(_)))
+
+    if (permanent)
+      registry.versions(subject, deleted = true).map(left => Option.when(!held(left))(named(Seq.empty)))
+    else
+      registry.versions(subject, deleted = false).flatMap { live =>
+        if (held(live)) Right(Option.empty)
+        else registry.versions(subject, deleted = true).map(all => Option.when(held(all))(named(all)))
+      }
+  }
+
   private def attempt[A](what: String)(call: => Either[RegistryError, A]): Either[RegistryError, A] = retry(what)(call)(call)
 }

@@ -15,6 +15,7 @@ enum RegistryCall {
   case Versions(subject: String, deleted: Boolean)
   case Level(subject: Option[String])
   case SetLevel(subject: Option[String], level: CompatibilityLevel)
+  case Delete(subject: String, version: Option[Int], permanent: Boolean)
 }
 
 /** How a write goes wrong. */
@@ -39,6 +40,8 @@ final class InMemoryRegistry(
   private val stored   = new AtomicReference(schemas.toVector)
   private val faults   = new AtomicReference(writeFaults)
   private val held     = new AtomicReference(levels.map { case (subject, level) => Option(subject) -> level })
+
+  private val softened = new AtomicReference(Set.empty[(String, Int)])
 
   def calls: Seq[RegistryCall] = recorded.asScala.toSeq
 
@@ -82,7 +85,37 @@ final class InMemoryRegistry(
   }
 
   def versions(subject: String, deleted: Boolean): Either[RegistryError, Seq[Int]] =
-    answer(RegistryCall.Versions(subject, deleted), Some(stored.get.filter(_.subject == subject).map(_.version)))
+    answer(RegistryCall.Versions(subject, deleted), Some(numbers(subject).filter(deleted || !soft(subject, _))))
+
+  def delete(subject: String, version: Option[Int], permanent: Boolean): Either[RegistryError, Deleted] = {
+    val call    = RegistryCall.Delete(subject, version, permanent)
+    recorded.add(call)
+    val targets = numbers(subject).filter(number => version.forall(_ == number))
+    val live    = targets.filterNot(soft(subject, _))
+    val missing = RegistryError.Permanent(s"not found: $call")
+
+    def remove(): Deleted =
+      if (permanent) {
+        stored.updateAndGet(_.filterNot(schema => schema.subject == subject && targets.contains(schema.version)))
+        Deleted.Versions(targets)
+      } else {
+        softened.updateAndGet(_ ++ live.map(subject -> _))
+        Deleted.Versions(live)
+      }
+
+    failures.get(call).toLeft(()).flatMap { _ =>
+      nextFault(subject) match {
+        case Some(WriteFault.Fails(error))      => Left(error)
+        case Some(WriteFault.LostAnswer)        =>
+          remove()
+          Left(RegistryError.Transient("the answer is lost"))
+        case None if targets.isEmpty            => Left(missing)
+        case None if permanent && live.nonEmpty => Right(Deleted.StillLive("it is not soft-deleted"))
+        case None if !permanent && live.isEmpty => Right(Deleted.SoftAlready("it is soft-deleted"))
+        case None                               => Right(remove())
+      }
+    }
+  }
 
   def level(subject: Option[String]): Either[RegistryError, Option[String]] =
     answer(RegistryCall.Level(subject), Some(held.get.get(subject)))
@@ -106,6 +139,10 @@ final class InMemoryRegistry(
       }
     }
   }
+
+  private def numbers(subject: String): Seq[Int] = stored.get.filter(_.subject == subject).map(_.version)
+
+  private def soft(subject: String, version: Int): Boolean = softened.get.contains(subject -> version)
 
   private def nextFault(subject: String): Option[WriteFault] =
     faults

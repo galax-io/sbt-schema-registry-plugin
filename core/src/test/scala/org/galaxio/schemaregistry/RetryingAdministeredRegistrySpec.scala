@@ -30,4 +30,46 @@ class RetryingAdministeredRegistrySpec extends AnyFlatSpec with Matchers with Ei
     set(registry).value shouldBe ()
     registry.calls shouldBe Seq(write, read, write)
   }
+
+  private val two = Seq(1, 2).map(Schema("a", _, SchemaKind.Avro, "\"string\"", Seq.empty))
+
+  private def deleting(registry: InMemoryRegistry) = new RetryingAdministeredRegistry(registry, 3, 1.minute, ManualTimer())
+
+  private def lost = InMemoryRegistry(two, writeFaults = Map("a" -> Seq(WriteFault.LostAnswer)))
+
+  private def removal(version: Option[Int], permanent: Boolean) = RegistryCall.Delete("a", version, permanent)
+
+  private def listing(deleted: Boolean) = RegistryCall.Versions("a", deleted)
+
+  "A deletion whose answer is lost" should "be seen in the versions, and not made again" in {
+    val registry = lost
+
+    deleting(registry).delete("a", None, permanent = false).value shouldBe Deleted.Versions(Seq(1, 2))
+    registry.calls shouldBe Seq(removal(None, permanent = false), listing(deleted = false), listing(deleted = true))
+  }
+
+  it should "name the one version it was asked for" in {
+    val registry = lost
+
+    deleting(registry).delete("a", Some(2), permanent = false).value shouldBe Deleted.Versions(Seq(2))
+    registry.calls shouldBe Seq(removal(Some(2), permanent = false), listing(deleted = false), listing(deleted = true))
+  }
+
+  it should "name no version when nothing is left of the subject" in {
+    val again = InMemoryRegistry(Seq.empty, writeFaults = Map("a" -> Seq(WriteFault.LostAnswer)))
+
+    deleting(again).delete("a", None, permanent = true).value shouldBe Deleted.Versions(Seq.empty)
+    again.calls shouldBe Seq(removal(None, permanent = true), listing(deleted = true))
+  }
+
+  "A deletion the registry did not take" should "be made again after the versions show it" in {
+    val registry = InMemoryRegistry(two, writeFaults = Map("a" -> Seq(WriteFault.Fails(busy))))
+
+    deleting(registry).delete("a", None, permanent = false).value shouldBe Deleted.Versions(Seq(1, 2))
+    registry.calls shouldBe Seq(
+      removal(None, permanent = false),
+      listing(deleted = false),
+      removal(None, permanent = false),
+    )
+  }
 }

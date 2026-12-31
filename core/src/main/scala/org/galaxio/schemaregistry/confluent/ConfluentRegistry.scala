@@ -56,12 +56,17 @@ final class ConfluentRegistry(settings: ClientSettings) extends PublishingRegist
 
   private def written[A](what: String)(write: RestService => A): Either[RegistryError, A] = {
     val (address, outcome) = sent(write, writers.size - 1)
-    val answered           = outcome.toEither.left.map(ConfluentRegistry.writeError(what, _, settings.redact))
-    answered.left.foreach {
+    outcome.toEither.left.map(failedWrite(address, what, _))
+  }
+
+  /** A write that may have passed makes the next request go to the next address. */
+  private def failedWrite(address: String, what: String, cause: Throwable): RegistryError = {
+    val failed = ConfluentRegistry.writeError(what, cause, settings.redact)
+    failed match {
       case _: RegistryError.Transient => passOver(address)
       case _                          => ()
     }
-    answered
+    failed
   }
 
   /** A write goes to the address that a read would ask now, and tells which one. A handshake that fails has sent nothing, so
@@ -113,6 +118,28 @@ final class ConfluentRegistry(settings: ClientSettings) extends PublishingRegist
       _.updateCompatibility(level.written, subject.orNull),
     ).map(_ => ())
 
+  def delete(subject: String, version: Option[Int], permanent: Boolean): Either[RegistryError, Deleted] = {
+    val asked              = version.fold(subject)(number => s"version $number of $subject")
+    val (address, outcome) = sent(deletion(subject, version, permanent), writers.size - 1)
+
+    outcome match {
+      case Success(numbers) => ConfluentRegistry.toVersions(numbers).map(Deleted.Versions(_))
+      case Failure(cause)   =>
+        ConfluentRegistry
+          .otherDeletion(cause, settings.redact)
+          .fold[Either[RegistryError, Deleted]](Left(failedWrite(address, s"deleting $asked", cause)))(Right(_))
+    }
+  }
+
+  private def deletion(subject: String, version: Option[Int], permanent: Boolean): RestService => java.util.List[Integer] = {
+    val properties = RestService.DEFAULT_REQUEST_PROPERTIES
+
+    version match {
+      case None         => _.deleteSubject(properties, subject, permanent)
+      case Some(number) => rest => java.util.List.of(rest.deleteSchemaVersion(properties, subject, number.toString, permanent))
+    }
+  }
+
   def close(): Unit = (reads +: writers.values.toSeq).distinct.foreach(_.close())
 
   private def asked[A](what: String)(call: => A): Either[RegistryError, A] =
@@ -125,6 +152,8 @@ object ConfluentRegistry {
   private val NoSubject    = 40401
   private val NoSuchSchema = 40403
   private val NoLevel      = 40408
+  private val SoftAlready  = Set(40404, 40406)
+  private val StillLive    = Set(40405, 40407)
   private val CausesAtMost = 8
   private val AllowedUrls  = "org.apache.kafka.sasl.oauthbearer.allowed.urls"
 
@@ -237,6 +266,16 @@ object ConfluentRegistry {
     cause match {
       case answer: RestClientException => answer.getErrorCode == NoLevel || answer.getErrorCode == NoSubject
       case _                           => false
+    }
+
+  /** A refusal that asks for the other kind of deletion. */
+  private[confluent] def otherDeletion(cause: Throwable, redact: String => String): Option[Deleted] =
+    cause match {
+      case answer: RestClientException if SoftAlready(answer.getErrorCode) =>
+        Some(Deleted.SoftAlready(redact(answer.getMessage)))
+      case answer: RestClientException if StillLive(answer.getErrorCode)   =>
+        Some(Deleted.StillLive(redact(answer.getMessage)))
+      case _                                                               => None
     }
 
   private[confluent] def toVersions(answer: java.util.List[Integer]): Either[RegistryError, Seq[Int]] =

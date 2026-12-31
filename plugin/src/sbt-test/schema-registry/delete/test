@@ -1,0 +1,38 @@
+> seed
+# a subject is deleted softly, and the log names what was deleted
+> schemaRegistryDelete scripted-delete
+> softDeleted
+# the command runs again: a second soft deletion is refused and says how to go on
+-> schemaRegistryDelete scripted-delete
+> already
+# then for good
+> schemaRegistryDelete scripted-delete --permanent
+> gone
+# a live subject cannot be deleted for good
+> seed
+-> schemaRegistryDelete scripted-delete --permanent
+> stillThere
+# one version, softly and then for good
+> schemaRegistryDelete scripted-delete 2
+> versionSoft
+> schemaRegistryDelete scripted-delete 2 --permanent
+> versionGone
+# a schema that another one refers to stays
+-> schemaRegistryDelete scripted-delete-money
+> referenced
+# wrong arguments ask nothing
+> forget
+-> schemaRegistryDelete
+-> schemaRegistryDelete scripted-delete --force
+-> schemaRegistryDelete scripted-delete 0
+-> schemaRegistryDelete scripted-delete latest
+-> schemaRegistryDelete scripted-delete 1 2
+> unasked
+# from the root of a build with two projects it runs once
+-> schemaRegistryDelete scripted-delete-absent
+> once
+# after a lost answer the registry is asked and nothing is deleted twice
+> seed
+> lose
+> schemaRegistryDelete scripted-delete
+> askedOnce

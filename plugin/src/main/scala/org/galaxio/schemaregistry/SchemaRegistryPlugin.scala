@@ -55,6 +55,8 @@ object SchemaRegistryPlugin extends AutoPlugin {
       settingKey("The compatibility level of the registry, or of the context of its address")
     val schemaRegistrySetCompatibility: TaskKey[Unit]                             =
       taskKey("Writes the compatibility levels of the build to the registry")
+    val schemaRegistryDelete: InputKey[Unit]                                      =
+      inputKey("Deletes a subject or one version of it: <subject> [<version>] [--permanent]")
   }
 
   import autoImport.*
@@ -84,6 +86,8 @@ object SchemaRegistryPlugin extends AutoPlugin {
     schemaRegistryCompatibility       := Map.empty,
     schemaRegistryGlobalCompatibility := Option.empty,
     schemaRegistrySetCompatibility    := Def.uncached((Compile / schemaRegistrySetCompatibility).value),
+    schemaRegistryDelete              := (Compile / schemaRegistryDelete).evaluated,
+    schemaRegistryDelete / aggregate  := false,
   ) ++ inConfig(Compile)(mainSettings) ++ inConfig(Test)(testSettings)
 
   private def mainSettings: Seq[Setting[?]] = Seq(
@@ -96,6 +100,7 @@ object SchemaRegistryPlugin extends AutoPlugin {
     validate,
     listSubjects,
     setCompatibility,
+    delete,
   )
 
   /** The tests take the settings of the project, not those that sbt would hand down from `Compile`. */
@@ -136,6 +141,7 @@ object SchemaRegistryPlugin extends AutoPlugin {
     validate,
     listSubjects,
     setCompatibility,
+    delete,
   )
 
   private def ofProject[A](key: SettingKey[A]): Setting[A] = key := (ThisProject / Zero / key).value
@@ -212,6 +218,13 @@ object SchemaRegistryPlugin extends AutoPlugin {
     schemaRegistrySetCompatibility := Def.uncached {
       val log = streams.value.log
       reported(Levels.run(access.value, schemaRegistryGlobalCompatibility.value, schemaRegistryCompatibility.value), log)
+    }
+
+  private def delete: Setting[InputTask[Unit]] =
+    schemaRegistryDelete := {
+      val arguments = Def.spaceDelimited("<subject> [<version>] [--permanent]").parsed
+      val log       = streams.value.log
+      reported(Deletion.run(access.value, arguments), log)
     }
 
   private def reported(outcome: Either[String, PublicationReport], log: Logger): Unit =

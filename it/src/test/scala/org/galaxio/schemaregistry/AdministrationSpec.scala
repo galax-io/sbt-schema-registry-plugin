@@ -47,4 +47,23 @@ class AdministrationSpec extends AnyFlatSpec with Matchers with EitherValues wit
     Using.resource(ConfluentRegistry(settings))(_.subjects()).value shouldBe Seq("administration-scoped")
     registry.subjects().value should contain(":.administration:administration-scoped")
   }
+
+  it should "delete softly and then for good, and say when the other kind is asked for" in {
+    val gone = "administration-deleted"
+    RegistryStack.register(
+      gone,
+      "AVRO",
+      """{"type":"record","name":"Gone","namespace":"it","fields":[{"name":"a","type":"string"}]}""",
+    )
+
+    registry.delete(gone, None, permanent = true).value shouldBe a[Deleted.StillLive]
+    registry.delete(gone, Some(1), permanent = true).value shouldBe a[Deleted.StillLive]
+    registry.delete(gone, None, permanent = false).value shouldBe Deleted.Versions(Seq(1))
+    registry.delete(gone, None, permanent = false).value shouldBe a[Deleted.SoftAlready]
+    registry.delete(gone, Some(1), permanent = false).value shouldBe a[Deleted.SoftAlready]
+    registry.versions(gone, deleted = true).value shouldBe Seq(1)
+    registry.delete(gone, Some(1), permanent = true).value shouldBe Deleted.Versions(Seq(1))
+    registry.versions(gone, deleted = true).value shouldBe empty
+    registry.delete(gone, None, permanent = false).left.value shouldBe a[RegistryError.Permanent]
+  }
 }
