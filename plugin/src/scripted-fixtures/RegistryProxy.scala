@@ -3,7 +3,7 @@ import com.sun.net.httpserver.{HttpExchange, HttpServer, HttpsConfigurator, Http
 import java.net.http.{HttpClient, HttpRequest, HttpResponse}
 import java.net.{InetSocketAddress, URI}
 import java.nio.charset.StandardCharsets.UTF_8
-import java.util.concurrent.atomic.{AtomicInteger, AtomicReference}
+import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger, AtomicReference}
 import java.util.concurrent.{ConcurrentLinkedQueue, CountDownLatch, Executors, TimeUnit}
 import javax.net.ssl.SSLContext
 import scala.jdk.CollectionConverters.*
@@ -16,6 +16,8 @@ final class RegistryProxy(target: String, tls: Option[SSLContext] = None, asksFo
 
   private val seen    = new ConcurrentLinkedQueue[String]
   private val asked   = new ConcurrentLinkedQueue[String]
+  private val verbs   = new ConcurrentLinkedQueue[String]
+  private val carried = new ConcurrentLinkedQueue[(String, String)]
   private def loopback = new InetSocketAddress("127.0.0.1", 0)
 
   private val fault   = new AtomicReference(Option.empty[RegistryProxy.Fault])
@@ -26,6 +28,7 @@ final class RegistryProxy(target: String, tls: Option[SSLContext] = None, asksFo
     thread
   }
   private val secret  = new AtomicReference(Option.empty[String])
+  private val echoing = new AtomicBoolean
   private val silent  = new CountDownLatch(1)
   private val running = new AtomicInteger
   private val highest = new AtomicInteger
@@ -61,9 +64,17 @@ final class RegistryProxy(target: String, tls: Option[SSLContext] = None, asksFo
   /** The same requests with their query strings. */
   def targets: Seq[String] = asked.asScala.toSeq
 
+  /** The methods of the same requests. */
+  def methods: Seq[String] = verbs.asScala.toSeq
+
+  /** The values of a header in the requests since the last `reset`, one per request that has it. */
+  def header(name: String): Seq[String] = carried.asScala.toSeq.collect { case (key, value) if key.equalsIgnoreCase(name) => value }
+
   def reset(): Unit = {
     seen.clear()
     asked.clear()
+    verbs.clear()
+    carried.clear()
     highest.set(0)
   }
 
@@ -91,6 +102,9 @@ final class RegistryProxy(target: String, tls: Option[SSLContext] = None, asksFo
   /** Answers `401` to every request without this `Authorization` header. */
   def requireAuthorization(authorization: String): Unit = secret.set(Some(authorization))
 
+  /** While `on`, answers `401` to every request and repeats the token it carried, as a careless registry might. */
+  def repeatToken(on: Boolean): Unit = echoing.set(on)
+
   /** Takes requests and never answers them. */
   def mute(): Unit = fault.set(Some(RegistryProxy.Fault(".*".r, 0, new AtomicInteger(Int.MaxValue))))
 
@@ -98,6 +112,11 @@ final class RegistryProxy(target: String, tls: Option[SSLContext] = None, asksFo
     val path = exchange.getRequestURI.getPath
     seen.add(path)
     asked.add(exchange.getRequestURI.toString)
+    verbs.add(exchange.getRequestMethod)
+    for {
+      (name, values) <- exchange.getRequestHeaders.asScala
+      value          <- values.asScala
+    } carried.add(name -> value)
     highest.accumulateAndGet(running.incrementAndGet(), (most, now) => math.max(most, now))
     try {
       Thread.sleep(pause.get.toLong)
@@ -109,7 +128,10 @@ final class RegistryProxy(target: String, tls: Option[SSLContext] = None, asksFo
   }
 
   private def respond(exchange: HttpExchange, path: String): Unit =
-    if (secret.get.exists(expected => !Option(exchange.getRequestHeaders.getFirst("Authorization")).contains(expected)))
+    if (echoing.get) {
+      val token = Option(exchange.getRequestHeaders.getFirst("Authorization")).fold("")(_.stripPrefix("Bearer "))
+      reply(exchange, 401, s"""{"error_code":401,"message":"refused: $token"}""".getBytes(UTF_8))
+    } else if (secret.get.exists(expected => !Option(exchange.getRequestHeaders.getFirst("Authorization")).contains(expected)))
       reply(exchange, 401, """{"error_code":401,"message":"Unauthorized"}""".getBytes(UTF_8))
     else
       fault.get.filter(broken => broken.path.matches(path) && broken.left.getAndDecrement() > 0) match {

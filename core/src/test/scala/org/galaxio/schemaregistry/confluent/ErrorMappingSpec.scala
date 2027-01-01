@@ -90,7 +90,7 @@ class ErrorMappingSpec extends AnyFlatSpec with Matchers {
       case other                                     => fail(s"not a permanent error: $other")
     }
     Seq(None.orNull, java.util.Arrays.asList("orders", None.orNull)).foreach { subjects =>
-      ConfluentRegistry.toSubjects(subjects).left.map(_.message) shouldBe Left("the registry gave an incomplete answer")
+      ConfluentRegistry.complete(subjects).left.map(_.message) shouldBe Left("the registry gave an incomplete answer")
     }
   }
 }

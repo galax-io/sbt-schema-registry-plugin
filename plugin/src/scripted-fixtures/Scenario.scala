@@ -81,8 +81,26 @@ object Scenario {
   /** The versions of a subject as the registry lists them, `[1,2]`, or its answer that there is none. */
   def versions(subject: String): String = read(s"subjects/${segment(subject)}/versions")
 
+  /** The versions of a subject with the soft-deleted ones. */
+  def allVersions(subject: String): String = read(s"subjects/${segment(subject)}/versions?deleted=true")
+
+  /** Deletes a subject softly and then for good, whatever is left of it. */
+  def remove(subject: String): Unit =
+    Seq("", "?permanent=true").foreach { permanent =>
+      client.send(
+        HttpRequest.newBuilder(URI.create(s"$registry/subjects/${segment(subject)}$permanent")).DELETE().build(),
+        HttpResponse.BodyHandlers.ofString(),
+      )
+    }
+
   /** One version of a subject as the registry answers it. */
   def version(subject: String, version: Int): String = read(s"subjects/${segment(subject)}/versions/$version")
+
+  /** The level set for a subject, or the registry's answer that none is set. */
+  def level(subject: String): String = read(s"config/${segment(subject)}")
+
+  /** The level of the registry, or of one of its contexts. */
+  def globalLevel(context: Option[String] = None): String = read(context.fold("config")(name => s"contexts/$name/config"))
 
   private def read(path: String): String =
     client.send(HttpRequest.newBuilder(URI.create(s"$registry/$path")).build(), HttpResponse.BodyHandlers.ofString()).body

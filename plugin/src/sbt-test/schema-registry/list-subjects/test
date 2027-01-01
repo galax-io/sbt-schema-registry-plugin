@@ -1,0 +1,24 @@
+> seed
+# every subject by name, with its versions and the level set for it
+> schemaRegistryListSubjects
+> listedAll
+# the filter takes a part of a name in any case, and nothing is asked about the rest
+> set schemaRegistrySubjectFilter := Some(Scenario.subject("USE").toUpperCase)
+> schemaRegistryListSubjects
+> listedOne
+> set schemaRegistrySubjectFilter := Some(Scenario.prefix)
+# a level that may not be read leaves the listing
+> deny
+> schemaRegistryListSubjects
+> unreadable
+> restore
+> set schemaRegistryParallelism := 2
+> slow
+> schemaRegistryListSubjects
+> atMostTwo
+> set schemaRegistryParallelism := 0
+> noWorkers
+> set schemaRegistryParallelism := 4
+> set schemaRegistryRetries := 0
+> set schemaRegistryUrls := Seq("http://127.0.0.1:1")
+> unreachable

@@ -14,6 +14,8 @@ object SchemaRegistryPlugin extends AutoPlugin {
     val RegistrySubject: org.galaxio.schemaregistry.RegistrySubject.type = org.galaxio.schemaregistry.RegistrySubject
     type SchemaRegistryAuth = org.galaxio.schemaregistry.SchemaRegistryAuth
     val SchemaRegistryAuth: org.galaxio.schemaregistry.SchemaRegistryAuth.type = org.galaxio.schemaregistry.SchemaRegistryAuth
+    type CompatibilityLevel = org.galaxio.schemaregistry.CompatibilityLevel
+    val CompatibilityLevel: org.galaxio.schemaregistry.CompatibilityLevel.type = org.galaxio.schemaregistry.CompatibilityLevel
     type SchemaKind = org.galaxio.schemaregistry.SchemaKind
     val SchemaKind: org.galaxio.schemaregistry.SchemaKind.type = org.galaxio.schemaregistry.SchemaKind
     type SchemaReference = org.galaxio.schemaregistry.SchemaReference
@@ -21,28 +23,40 @@ object SchemaRegistryPlugin extends AutoPlugin {
     type SchemaRegistration = org.galaxio.schemaregistry.SchemaRegistration
     val SchemaRegistration: org.galaxio.schemaregistry.SchemaRegistration.type = org.galaxio.schemaregistry.SchemaRegistration
 
-    val schemaRegistryUrls: SettingKey[Seq[String]]                      = settingKey("The addresses of the Schema Registry")
-    val schemaRegistrySubjects: SettingKey[Seq[RegistrySubject]]         = settingKey("The schemas to download")
-    val schemaRegistryTargetFolder: SettingKey[File]                     = settingKey("The folder the schema files are written to")
-    val schemaRegistryCleanup: SettingKey[Boolean]                       =
+    val schemaRegistryUrls: SettingKey[Seq[String]]                               = settingKey("The addresses of the Schema Registry")
+    val schemaRegistrySubjects: SettingKey[Seq[RegistrySubject]]                  = settingKey("The schemas to download")
+    val schemaRegistryTargetFolder: SettingKey[File]                              = settingKey("The folder the schema files are written to")
+    val schemaRegistryCleanup: SettingKey[Boolean]                                =
       settingKey("Removes the files the plugin wrote for schemas that are no longer needed")
-    val schemaRegistryTimeout: SettingKey[FiniteDuration]                =
+    val schemaRegistryTimeout: SettingKey[FiniteDuration]                         =
       settingKey("How long one request may take, with its retries")
-    val schemaRegistryAuth: SettingKey[Option[SchemaRegistryAuth]]       = settingKey("How to authenticate to the registry")
-    val schemaRegistryProperties: SettingKey[Map[String, String]]        = settingKey("Settings of the Confluent client")
-    val schemaRegistryParallelism: SettingKey[Int]                       = settingKey("How many schemas are read at once")
-    val schemaRegistryRetries: SettingKey[Int]                           = settingKey("How often a passing failure is tried again")
-    val schemaRegistryDownload: TaskKey[Unit]                            = taskKey("Downloads the schemas and their references")
-    val schemaRegistrySchemaFiles: TaskKey[Seq[File]]                    = taskKey("The schema files, downloading the missing ones")
-    val schemaRegistryRegistrations: SettingKey[Seq[SchemaRegistration]] = settingKey("The schemas to publish")
-    val schemaRegistryNormalize: SettingKey[Boolean]                     =
+    val schemaRegistryAuth: SettingKey[Option[SchemaRegistryAuth]]                = settingKey("How to authenticate to the registry")
+    val schemaRegistryProperties: SettingKey[Map[String, String]]                 = settingKey("Settings of the Confluent client")
+    val schemaRegistryParallelism: SettingKey[Int]                                = settingKey("How many schemas are read at once")
+    val schemaRegistryRetries: SettingKey[Int]                                    = settingKey("How often a passing failure is tried again")
+    val schemaRegistryDownload: TaskKey[Unit]                                     = taskKey("Downloads the schemas and their references")
+    val schemaRegistrySchemaFiles: TaskKey[Seq[File]]                             = taskKey("The schema files, downloading the missing ones")
+    val schemaRegistryRegistrations: SettingKey[Seq[SchemaRegistration]]          = settingKey("The schemas to publish")
+    val schemaRegistryNormalize: SettingKey[Boolean]                              =
       settingKey("Lets the registry normalize the schemas it is given, unless a registration says otherwise")
-    val schemaRegistryRegister: TaskKey[Unit]                            =
+    val schemaRegistryRegister: TaskKey[Unit]                                     =
       taskKey("Registers the schemas, each after the ones it refers to")
-    val schemaRegistryTestCompatibility: TaskKey[Unit]                   =
+    val schemaRegistryTestCompatibility: TaskKey[Unit]                            =
       taskKey("Checks the schemas against the versions the registry holds, and writes nothing")
-    val schemaRegistryValidate: TaskKey[Unit]                            =
+    val schemaRegistryValidate: TaskKey[Unit]                                     =
       taskKey("Parses the schemas; the registry is read only for references that have a version")
+    val schemaRegistrySubjectFilter: SettingKey[Option[String]]                   =
+      settingKey("Lists only the subjects whose name holds this, in any case")
+    val schemaRegistryListSubjects: TaskKey[Unit]                                 =
+      taskKey("Lists the subjects with their versions and compatibility levels")
+    val schemaRegistryCompatibility: SettingKey[Map[String, CompatibilityLevel]]  =
+      settingKey("The compatibility level of each of these subjects")
+    val schemaRegistryGlobalCompatibility: SettingKey[Option[CompatibilityLevel]] =
+      settingKey("The compatibility level of the registry, or of the context of its address")
+    val schemaRegistrySetCompatibility: TaskKey[Unit]                             =
+      taskKey("Writes the compatibility levels of the build to the registry")
+    val schemaRegistryDelete: InputKey[Unit]                                      =
+      inputKey("Deletes a subject or one version of it: <subject> [<version>] [--permanent]")
   }
 
   import autoImport.*
@@ -51,22 +65,29 @@ object SchemaRegistryPlugin extends AutoPlugin {
   private val schemaRegistryPublished: SettingKey[PublishConfig] = settingKey("What a configuration publishes")
 
   override lazy val projectSettings: Seq[Setting[?]] = Seq(
-    schemaRegistryUrls              := Seq("http://localhost:8081"),
-    schemaRegistrySubjects          := Seq.empty,
-    schemaRegistryTargetFolder      := target.value / "schemas",
-    schemaRegistryCleanup           := false,
-    schemaRegistryTimeout           := 60.seconds,
-    schemaRegistryAuth              := None,
-    schemaRegistryProperties        := Map.empty,
-    schemaRegistryParallelism       := 4,
-    schemaRegistryRetries           := 3,
-    schemaRegistrySchemaFiles       := Def.uncached((Compile / schemaRegistrySchemaFiles).value),
-    schemaRegistryDownload          := Def.uncached((Compile / schemaRegistryDownload).value),
-    schemaRegistryRegistrations     := Seq.empty,
-    schemaRegistryNormalize         := false,
-    schemaRegistryRegister          := Def.uncached((Compile / schemaRegistryRegister).value),
-    schemaRegistryTestCompatibility := Def.uncached((Compile / schemaRegistryTestCompatibility).value),
-    schemaRegistryValidate          := Def.uncached((Compile / schemaRegistryValidate).value),
+    schemaRegistryUrls                := Seq("http://localhost:8081"),
+    schemaRegistrySubjects            := Seq.empty,
+    schemaRegistryTargetFolder        := target.value / "schemas",
+    schemaRegistryCleanup             := false,
+    schemaRegistryTimeout             := 60.seconds,
+    schemaRegistryAuth                := None,
+    schemaRegistryProperties          := Map.empty,
+    schemaRegistryParallelism         := 4,
+    schemaRegistryRetries             := 3,
+    schemaRegistrySchemaFiles         := Def.uncached((Compile / schemaRegistrySchemaFiles).value),
+    schemaRegistryDownload            := Def.uncached((Compile / schemaRegistryDownload).value),
+    schemaRegistryRegistrations       := Seq.empty,
+    schemaRegistryNormalize           := false,
+    schemaRegistryRegister            := Def.uncached((Compile / schemaRegistryRegister).value),
+    schemaRegistryTestCompatibility   := Def.uncached((Compile / schemaRegistryTestCompatibility).value),
+    schemaRegistryValidate            := Def.uncached((Compile / schemaRegistryValidate).value),
+    schemaRegistrySubjectFilter       := None,
+    schemaRegistryListSubjects        := Def.uncached((Compile / schemaRegistryListSubjects).value),
+    schemaRegistryCompatibility       := Map.empty,
+    schemaRegistryGlobalCompatibility := Option.empty,
+    schemaRegistrySetCompatibility    := Def.uncached((Compile / schemaRegistrySetCompatibility).value),
+    schemaRegistryDelete              := (Compile / schemaRegistryDelete).evaluated,
+    schemaRegistryDelete / aggregate  := false,
   ) ++ inConfig(Compile)(mainSettings) ++ inConfig(Test)(testSettings)
 
   private def mainSettings: Seq[Setting[?]] = Seq(
@@ -77,6 +98,9 @@ object SchemaRegistryPlugin extends AutoPlugin {
     register,
     testCompatibility,
     validate,
+    listSubjects,
+    setCompatibility,
+    delete,
   )
 
   /** The tests take the settings of the project, not those that sbt would hand down from `Compile`. */
@@ -91,6 +115,9 @@ object SchemaRegistryPlugin extends AutoPlugin {
     ofProject(schemaRegistryRetries),
     ofProject(schemaRegistryRegistrations),
     ofProject(schemaRegistryNormalize),
+    ofProject(schemaRegistrySubjectFilter),
+    ofProject(schemaRegistryCompatibility),
+    ofProject(schemaRegistryGlobalCompatibility),
     schemaRegistryTargetFolder := Download
       .testsFolder(
         (ThisProject / Zero / schemaRegistryTargetFolder).value.toPath,
@@ -112,6 +139,9 @@ object SchemaRegistryPlugin extends AutoPlugin {
     register,
     testCompatibility,
     validate,
+    listSubjects,
+    setCompatibility,
+    delete,
   )
 
   private def ofProject[A](key: SettingKey[A]): Setting[A] = key := (ThisProject / Zero / key).value
@@ -161,6 +191,40 @@ object SchemaRegistryPlugin extends AutoPlugin {
     schemaRegistryValidate := Def.uncached {
       val log = streams.value.log
       reported(Publish.validate(schemaRegistryPublished.value), log)
+    }
+
+  private def access: Def.Initialize[RegistryAccess] = Def.setting(
+    RegistryAccess(
+      schemaRegistryUrls.value,
+      schemaRegistryTimeout.value,
+      schemaRegistryAuth.value,
+      schemaRegistryProperties.value,
+      schemaRegistryRetries.value,
+    ),
+  )
+
+  private def listSubjects: Setting[Task[Unit]] =
+    schemaRegistryListSubjects := Def.uncached {
+      val log = streams.value.log
+      SubjectList.run(access.value, schemaRegistrySubjectFilter.value, schemaRegistryParallelism.value) match {
+        case Left(message)  => failed(message)
+        case Right(listing) =>
+          listing.lines.foreach(line => log.info(line))
+          listing.warnings.foreach(warning => log.warn(warning))
+      }
+    }
+
+  private def setCompatibility: Setting[Task[Unit]] =
+    schemaRegistrySetCompatibility := Def.uncached {
+      val log = streams.value.log
+      reported(Levels.run(access.value, schemaRegistryGlobalCompatibility.value, schemaRegistryCompatibility.value), log)
+    }
+
+  private def delete: Setting[InputTask[Unit]] =
+    schemaRegistryDelete := {
+      val arguments = Def.spaceDelimited("<subject> [<version>] [--permanent]").parsed
+      val log       = streams.value.log
+      reported(Deletion.run(access.value, arguments), log)
     }
 
   private def reported(outcome: Either[String, PublicationReport], log: Logger): Unit =

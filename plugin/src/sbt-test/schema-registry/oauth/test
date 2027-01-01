@@ -1,0 +1,52 @@
+> seed
+# a static token goes with every request
+> set schemaRegistryAuth := Some(SchemaRegistryAuth.BearerToken("static-token-value"))
+> schemaRegistryDownload
+> bearerSent
+> set schemaRegistryAuth := Some(SchemaRegistryAuth.BearerToken("wrong-token"))
+> refused
+# OAuth works with no option of the JVM: the token is fetched and sent
+> askOAuthToken
+> set schemaRegistryAuth := Some(SchemaRegistryAuth.OAuth(TokenServer.url, "build", TokenServer.secret))
+> schemaRegistryDownload
+> oauthSent
+> set schemaRegistryAuth := Some(SchemaRegistryAuth.OAuth(TokenServer.url, "build", TokenServer.secret, Some("schema-registry"), Some("lsrc-1"), Some("pool-1")))
+> schemaRegistryDownload
+> optionalSent
+# the other tasks sign their requests the same way
+> schemaRegistryListSubjects
+> listedWithToken
+# a registry that repeats the token it was given does not get it printed
+> repeatToken
+> set schemaRegistryAuth := Some(SchemaRegistryAuth.BearerToken("static-token-value"))
+> echoed
+> set schemaRegistryAuth := Some(SchemaRegistryAuth.OAuth(TokenServer.url, "build", TokenServer.secret))
+> echoed
+> stopRepeating
+# a wrong secret is refused and never shown
+> set schemaRegistryAuth := Some(SchemaRegistryAuth.OAuth(TokenServer.url, "build", "wrong-secret"))
+> refused
+# settings that cannot work are refused before any request
+> set schemaRegistryAuth := Some(SchemaRegistryAuth.BearerToken(""))
+> notAsked
+> set schemaRegistryAuth := Some(SchemaRegistryAuth.BearerToken("two words"))
+> notAsked
+> set schemaRegistryAuth := Some(SchemaRegistryAuth.OAuth(TokenServer.url, "build", ""))
+> notAsked
+> set schemaRegistryAuth := Some(SchemaRegistryAuth.OAuth(TokenServer.url.replace("://", "://me:hunter2@"), "build", TokenServer.secret))
+> notAsked
+> set schemaRegistryAuth := Some(SchemaRegistryAuth.OAuth("ftp://127.0.0.1/token", "build", TokenServer.secret))
+> notAsked
+> set schemaRegistryAuth := Some(SchemaRegistryAuth.OAuth(TokenServer.url + ",https://evil.example/token", "build", TokenServer.secret))
+> notAsked
+> set schemaRegistryAuth := Some(SchemaRegistryAuth.BearerToken("static-token-value"))
+> set schemaRegistryUrls := Seq(Scenario.proxy.url.replace("://", "://reader:hunter2@"))
+> notAsked
+> set schemaRegistryUrls := Seq(Scenario.proxy.url)
+# the address is added to Kafka's list once, and what was there stays
+> askOAuthToken
+> listOthers
+> set schemaRegistryAuth := Some(SchemaRegistryAuth.OAuth(TokenServer.url, "build", TokenServer.secret))
+> schemaRegistryDownload
+> schemaRegistryDownload
+> listedOnce

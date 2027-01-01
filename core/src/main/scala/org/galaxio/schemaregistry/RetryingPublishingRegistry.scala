@@ -13,22 +13,13 @@ final class RetryingPublishingRegistry(registry: PublishingRegistry, retries: In
 
   export reads.{close, latest, subjects, version}
 
-  def register(subject: String, draft: Draft): Either[RegistryError, Registered] = {
-    val what     = s"registering $subject"
-    val deadline = timer.now() + timeout
-
-    def again: Either[RegistryError, Registered] =
-      registry.find(subject, draft).flatMap {
-        case Found.Version(id, version)           => Right(Registered(id, Some(version)))
-        case Found.Unregistered | Found.NoSubject =>
-          if (timer.now() < deadline) registry.register(subject, draft) else Left(retry.timedOut(what))
+  def register(subject: String, draft: Draft): Either[RegistryError, Registered] =
+    retry.write(s"registering $subject", "written")(registry.register(subject, draft)) {
+      registry.find(subject, draft).map {
+        case Found.Version(id, version)           => Some(Registered(id, Some(version)))
+        case Found.Unregistered | Found.NoSubject => None
       }
-
-    retry(what)(registry.register(subject, draft))(again).left.map {
-      case late: RegistryError.TimedOut => late.copy(message = s"${late.message}; the registry may have written it")
-      case other                        => other
     }
-  }
 
   def check(subject: String, draft: Draft): Either[RegistryError, Seq[String]] =
     attempt(s"checking $subject")(registry.check(subject, draft))
