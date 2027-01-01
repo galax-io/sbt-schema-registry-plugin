@@ -52,7 +52,7 @@ final class ConfluentRegistry(settings: ClientSettings) extends PublishingRegist
 
   def subjects(): Either[RegistryError, Seq[String]] =
     asked("listing the subjects")(reads.rest.getAllSubjects())
-      .flatMap(ConfluentRegistry.toSubjects)
+      .flatMap(ConfluentRegistry.complete)
       .map(_.map(settings.unqualified))
 
   def register(subject: String, draft: Draft): Either[RegistryError, Registered] =
@@ -100,7 +100,7 @@ final class ConfluentRegistry(settings: ClientSettings) extends PublishingRegist
   def check(subject: String, draft: Draft): Either[RegistryError, Seq[String]] =
     asked(s"checking $subject")(
       reads.rest.testCompatibility(ConfluentRegistry.request(draft), subject, None.orNull, draft.normalize, true),
-    ).flatMap(ConfluentRegistry.toSubjects)
+    ).flatMap(ConfluentRegistry.complete)
 
   def versions(subject: String, deleted: Boolean): Either[RegistryError, Seq[Int]] =
     Try(reads.rest.getAllVersions(RestService.DEFAULT_REQUEST_PROPERTIES, subject, deleted)) match {
@@ -284,15 +284,12 @@ object ConfluentRegistry {
       case _                                                               => None
     }
 
-  private[confluent] def toVersions(answer: java.util.List[Integer]): Either[RegistryError, Seq[Int]] =
-    Option(answer)
-      .map(_.asScala.toSeq)
-      .filter(_.forall(Option(_).isDefined))
-      .map(_.map(_.intValue))
-      .toRight(incomplete)
-
-  private[confluent] def toSubjects(answer: java.util.List[String]): Either[RegistryError, Seq[String]] =
+  /** A list as the client read it: a registry can leave `null` for the list or for one of its entries. */
+  private[confluent] def complete[A](answer: java.util.List[A]): Either[RegistryError, Seq[A]] =
     Option(answer).map(_.asScala.toSeq).filter(_.forall(Option(_).isDefined)).toRight(incomplete)
+
+  private[confluent] def toVersions(answer: java.util.List[Integer]): Either[RegistryError, Seq[Int]] =
+    complete(answer).map(_.map(_.intValue))
 
   private[confluent] def toSchema(answer: RestSchema): Either[RegistryError, Schema] =
     Option(answer).toRight(incomplete).flatMap(read)
