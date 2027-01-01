@@ -286,7 +286,7 @@ object ConfluentRegistry {
 
   /** A list as the client read it: a registry can leave `null` for the list or for one of its entries. */
   private[confluent] def complete[A](answer: java.util.List[A]): Either[RegistryError, Seq[A]] =
-    Option(answer).map(_.asScala.toSeq).filter(_.forall(Option(_).isDefined)).toRight(incomplete)
+    Option(answer).map(_.asScala.toSeq).filterNot(_.contains(null)).toRight(incomplete)
 
   private[confluent] def toVersions(answer: java.util.List[Integer]): Either[RegistryError, Seq[Int]] =
     complete(answer).map(_.map(_.intValue))
