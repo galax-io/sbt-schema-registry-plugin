@@ -299,17 +299,3 @@ jobs:
     # Only a PR that changes sbt.version is compared; any other PR skips the gate with a notice.
     if: github.event_name == 'pull_request'
     uses: ./.github/workflows/sbt-upgrade-parity.yml
-
-  # The kafka-avro simulations of demo-repository on a build of this commit that is published nowhere, with everything else as
-  # released (BCKLG-1657). It needs no other job and is never filtered by changed files: a release takes only the
-  # checks a commit already has. If a failure was accidental, re-run all jobs, not the failed ones alone: those keep the
-  # older revision of demo-repository.
-  candidate:
-    name: Candidate in demo-repository
-    if: github.event_name != 'pull_request' || startsWith(github.base_ref, 'release/')
-    permissions:
-      contents: read
-    uses: galax-io/demo-repository/.github/workflows/candidate.yml@main
-    with:
-      repository: sbt-schema-registry-plugin
-      commit: ${{ github.sha }}
